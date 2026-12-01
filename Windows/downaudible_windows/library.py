@@ -1597,7 +1597,7 @@ class LibraryPanel(WorkspacePanel):
         ignored = sum(book_has_rule(settings, IGNORED_BOOKS, book) for book in books)
         all_ignored = ignored == len(books)
         affected = ignored if all_ignored else len(books) - ignored
-        self._menu_action(menu, book_rule_action(IGNORED_BOOKS, affected),
+        self._menu_action(menu, book_rule_action(IGNORED_BOOKS, affected, multiple_selection=len(books) > 1),
                           lambda: self.change_book_rule(IGNORED_BOOKS, books, enabled=not all_ignored), checked=all_ignored)
 
     def populate_folder_actions(self, menu):

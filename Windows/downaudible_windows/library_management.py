@@ -8,12 +8,14 @@ from .library_catalog import HIDDEN_BOOKS
 from .report_list import report_list
 
 
-def book_rule_action(key, count, *, enabled=True):
+def book_rule_action(key, count, *, enabled=True, multiple_selection=False):
     if key == HIDDEN_BOOKS:
         if enabled:
             return "Hide Book" if count == 1 else f"Hide {count:,} Books"
         return "Unhide" if count == 1 else f"Unhide {count:,} Books"
-    return "Ignore Downloads" if count == 1 else f"Ignore {count:,} Books"
+    if count == 1:
+        return "Ignore 1 Book" if multiple_selection else "Ignore Downloads"
+    return f"Ignore {count:,} Books"
 
 
 def book_rule_dialog(parent, key, books):

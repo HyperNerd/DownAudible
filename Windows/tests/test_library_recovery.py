@@ -90,9 +90,9 @@ class LibraryRecoveryTests(unittest.TestCase):
         panel.change_book_rule.assert_called_with(IGNORED_BOOKS, [hidden], enabled=False)
 
         actions = menu_actions([hidden, visible])
-        self.assertEqual(set(actions), {"Hide Book", "Unhide", "Ignore Downloads"})
-        self.assertEqual(actions["Ignore Downloads"][1], {"checked": False})
-        actions["Ignore Downloads"][0]()
+        self.assertEqual(set(actions), {"Hide Book", "Unhide", "Ignore 1 Book"})
+        self.assertEqual(actions["Ignore 1 Book"][1], {"checked": False})
+        actions["Ignore 1 Book"][0]()
         panel.change_book_rule.assert_called_with(IGNORED_BOOKS, [hidden, visible], enabled=True)
 
         actions = menu_actions([hidden, hidden_two])
