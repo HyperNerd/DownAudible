@@ -41,10 +41,12 @@ Open **Help → DownAudible Help** for the manual, or choose **Settings Referenc
 
 - Multiple Audible accounts and marketplaces
 - Audible CLI and OpenAudible account import, and password-protected account export
+- Web browser sign-in with a field in DownAudible for pasting the final page address
 - Advanced Android browser sign-in, with options to reconnect an existing profile or add a separate profile for the same Audible account
 - Look up and copy Audible activation bytes
 - Library search, sorting and filters
 - Saved library views, local book tags, and filters for access type and listening progress
+- Hide books from the library or skip their audio in future downloads with hidden and ignored library filters and simple restoration
 - Browse the last saved library offline, see titles from all accounts together, review changes, and optionally refresh accounts in the background
 - Automatic and manual matching for audio files you already have
 - Library and wish list export as JSON, CSV, TSV or Excel (`.xlsx`)
@@ -56,7 +58,9 @@ Open **Help → DownAudible Help** for the manual, or choose **Settings Referenc
 
 ### Downloads
 
-- Download selected books, missing books or the entire library
+- Download selected books, new titles, missing books or the entire library
+- Create download and conversion presets. Defaults are **M4B only**, **Original + M4B**, **MP3 by chapter**, or a custom preset
+- Save, rename or remove custom download presets, and restore the default download and conversion settings
 - Save original AAX or AAXC files
 - AAX with fallback by default and optional, per-account Widevine stereo for eligible titles. [macOS guide](DownAudible/Help/Manual/help-13-widevine.md) · [Windows guide](Windows/Manual/help-13-widevine.md)
 - Request whole-book downloads first, with a fallback to individual parts
@@ -70,7 +74,7 @@ Open **Help → DownAudible Help** for the manual, or choose **Settings Referenc
 
 ### Conversion and editing
 
-- Convert downloads or local audio to M4B, M4A or MP3
+- Convert downloads or local audio to M4B, M4A or MP3. Automatic download conversion is opt-in, and the **Downloads** settings show the selected format. M4B is the default conversion format.
 - Convert local audio without signing in to Audible
 - Save one file with chapter markers or separate files with chapter titles and track numbers
 - Repair chapter markers from Audible chapter data and separate Audible’s intro and outro when identified in the metadata
@@ -78,12 +82,17 @@ Open **Help → DownAudible Help** for the manual, or choose **Settings Referenc
 - Join multipart books into one file
 - Copy compatible AAC audio without re-encoding, including separate M4A or M4B chapter files
 - Preview parts and chapters and choose which sections to include in a new M4B while keeping the source files intact
+- Keep later conversions and edits with the same library title, including both a single-file M4B and a set of MP3 chapters
 - Keep available book metadata and cover art
 
 ### Files and playback
 
 - Custom folder and filename templates with optional sections for details such as series names
-- Find missing or damaged files and repair the archive
+- **Manage Book Files** showing originals, converted and edited copies, linked files and companions for one book, including files saved in earlier archive folders. Open, reveal, edit, convert or repair a selected copy from the same window.
+- Unlink external files or confirm moving app-managed copies to the Trash or Recycle Bin
+- Export an archive index with optional SHA-256 checksums and reopen a copied or moved archive on macOS or Windows
+- Find missing or damaged files and repair the archive. Restore from an indexed backup and keep any files the repair replaces.
+- Preview and copy the selected playable version of a book to a USB device, drive or folder. Chapter files stay in order and identical files are skipped.
 - Compare saved audio with Audible’s available quality and queue selected upgrades as new copies
 - Import original Audible files or M4Bs into Apple Books
 - Send saved books to Audiobookshelf or upload new playable downloads automatically, with saved cover art and optional companion PDFs. [macOS guide](DownAudible/Help/Manual/help-14-audiobookshelf.md) · [Windows guide](Windows/Manual/help-14-audiobookshelf.md)
