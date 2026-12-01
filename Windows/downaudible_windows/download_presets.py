@@ -1,0 +1,51 @@
+"""Named batch settings for the Download As dialog."""
+
+from .media import ConversionOptions
+from .state import DEFAULT_CONVERSION, DEFAULT_DOWNLOAD
+
+BUILT_IN_PRESETS = {
+    "M4B only": (False, "m4b", "single"),
+    "Original + M4B": (True, "m4b", "single"),
+    "MP3 by chapter": (False, "mp3", "separate"),
+}
+
+
+def available_name(proposed, saved):
+    name = proposed.strip()
+    used = {item.casefold() for item in (*BUILT_IN_PRESETS, *saved)}
+    return name if 0 < len(name) <= 80 and name.casefold() not in used else None
+
+
+def built_in_settings(name, current):
+    keep_original, audio_format, chapters = BUILT_IN_PRESETS[name]
+    options = {**current, "downloadAudio": True, "convert": True, "keepOriginal": keep_original}
+    conversion = {**DEFAULT_CONVERSION, "format": audio_format, "chapter_mode": chapters}
+    return options, conversion
+
+
+def stored_presets(settings):
+    raw = settings.get("download_presets")
+    valid = {}
+    if not isinstance(raw, dict):
+        return valid
+    for name, preset in raw.items():
+        if not available_name(name, valid) or not isinstance(preset, dict):
+            continue
+        download, conversion = preset.get("download"), preset.get("conversion")
+        if not isinstance(download, dict) or not isinstance(conversion, dict):
+            continue
+        if any(type(conversion.get(key, default)) is not type(default) for key, default in DEFAULT_CONVERSION.items()):
+            continue
+        conversion = {key: conversion.get(key, default) for key, default in DEFAULT_CONVERSION.items()}
+        try:
+            ConversionOptions.read(conversion).validate()
+        except ValueError:
+            continue
+        valid[name] = {
+            "download": {
+                key: download[key] if type(download.get(key)) is type(default) else default
+                for key, default in DEFAULT_DOWNLOAD.items()
+            },
+            "conversion": conversion,
+        }
+    return valid

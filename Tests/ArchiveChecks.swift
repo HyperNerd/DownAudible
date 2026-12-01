@@ -36,6 +36,7 @@ struct ArchiveChecks {
         check(FilenameStyle.asinOnly.name(for: title) == "B000000001")
         check(ArchiveLayout.filename(String(repeating: "é", count: 160), maxBytes: 75).utf8.count == 74)
         try checkOutputNaming(root: root)
+        try await checkPortableArchive(in: PortableArchive.normalizedRoot(workspace))
         try checkIncompleteStaging(in: workspace)
         try await checkAudibleHelperExit(in: workspace)
         try await checkCredentialSignIn(in: workspace)
@@ -47,9 +48,11 @@ struct ArchiveChecks {
         let previous = Data(#"{"convert":false,"keepOriginal":true,"downloadPDF":false,"downloadCover":true}"#.utf8)
         let options = try JSONDecoder().decode(DownloadOptions.self, from: previous)
         check(options.savesOriginal && options.downloadAudio && options.downloadCover && !options.downloadChapters)
+        try checkDownloadPresets(keeping: options)
         checkBundleIdentifierMigration()
         try checkLibraryBrowsing()
         try await checkLibraryCatalog(in: workspace)
+        try checkLibraryTitlePreferences()
         try await checkCompanionPDFOnly(in: workspace)
         checkTransferNotifications()
         checkTransferFeedback()
@@ -84,6 +87,107 @@ struct ArchiveChecks {
         try await checkArchiveWatcher(in: workspace, existsAtStart: true)
         try await checkArchiveWatcher(in: workspace, existsAtStart: false)
         print("Archive naming, incomplete transfers, queue persistence, file watching, matching, library status, preference migration, CSV export, logs, AAX activation recovery, AAX cleanup, and notification settings and payloads passed.")
+    }
+
+    private static func checkDownloadPresets(keeping options: DownloadOptions) throws {
+        let (m4b, defaultConversion) = BuiltInDownloadPreset.m4bOnly.settings(keeping: options)
+        check(m4b.downloadAudio && m4b.convert && !m4b.keepOriginal && m4b.downloadCover)
+        check(defaultConversion.format == .m4b)
+        let (original, _) = BuiltInDownloadPreset.originalAndM4B.settings(keeping: options)
+        check(original.keepOriginal && original.convert)
+        let (mp3, chapterConversion) = BuiltInDownloadPreset.mp3ByChapter.settings(keeping: options)
+        check(mp3.downloadAudio && mp3.convert && !mp3.keepOriginal && mp3.downloadCover)
+        check(chapterConversion.format == .mp3 && chapterConversion.chapterMode == .separate)
+        let saved = DownloadPreset(name: "For my player", options: mp3, conversion: chapterConversion)
+        let restored = try JSONDecoder().decode(DownloadPreset.self, from: JSONEncoder().encode(saved))
+        check(restored.id == saved.id && restored.name == saved.name)
+        check(restored.options.downloadCover && restored.conversion.chapterMode == .separate)
+        check(DownloadPreset.validName("  for my player  ", saved: [restored]) == nil)
+        check(DownloadPreset.validName("m4b ONLY", saved: [restored]) == nil)
+        check(DownloadPreset.validName("  Companion files ", saved: [restored]) == "Companion files")
+    }
+
+    private static func checkPortableArchive(in workspace: URL) async throws {
+        let manager = FileManager.default
+        let backup = workspace.appending(component: "Portable Backup")
+        let archive = workspace.appending(component: "Restored Archive")
+        let player = workspace.appending(component: "Test Player")
+        for directory in [backup, archive, player] {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let first = backup.appending(component: "First.m4b")
+        let second = backup.appending(component: "Second.m4b")
+        let audio = Data("saved".utf8)
+        let changed = Data("other".utf8)
+        try audio.write(to: first)
+        try audio.write(to: second)
+        let members = try [first, second].compactMap {
+            try PortableArchiveFile.capture($0, root: backup, expectedBytes: audio.count, checksums: true)
+        }
+        check(members.count == 2)
+        let group = PortableArchiveGroup(kind: .converted, files: members)
+        try PortableArchive.write([.init(asin: "B000000001", title: "The First Story", authors: ["Example Author"],
+                                         marketplace: "uk", audio: [group], extras: [])], in: backup)
+        try PortableArchive.write([.init(asin: "B000000001", title: "The Other Story", authors: ["Example Author"],
+                                         marketplace: "us", audio: [group], extras: [])], in: backup)
+        check(try PortableArchive.read(in: backup).map(\.marketplace) == ["uk", "us"])
+
+        let restoredFirst = archive.appending(component: "First.m4b")
+        let restoredSecond = archive.appending(component: "Second.m4b")
+        try changed.write(to: restoredFirst)
+        try Data().write(to: restoredSecond)
+        let repair = try PortableArchive.repair(from: backup, to: archive)
+        check(repair.copies.count == 2)
+        check(try PortableArchive.perform(repair) == 2)
+        check(try Data(contentsOf: restoredFirst) == audio)
+        check(try Data(contentsOf: archive.appending(component: "First.m4b.damaged-1")) == changed)
+        check(try Data(contentsOf: archive.appending(component: "Second.m4b.damaged-1")).isEmpty)
+        check(try PortableArchive.repair(from: backup, to: archive).copies.isEmpty)
+
+        let book = PortableArchivePlan.PlayerBook(asin: "B000000001", title: "Cafe\u{301}: Story", author: "CON", audio: [first, second])
+        let copy = try PortableArchive.player([book], to: player)
+        check(copy.copies.map(\.target) == ["_CON/Café_ Story (B000000001)/001 - First.m4b",
+                                           "_CON/Café_ Story (B000000001)/002 - Second.m4b"])
+        let later = try PortableArchive.file(copy.copies[1].target, in: player)
+        try manager.createDirectory(at: later.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try changed.write(to: later)
+        let conflict = try PortableArchive.player([book], to: player)
+        check(conflict.copies.isEmpty && conflict.skipped.count == 1)
+        try audio.write(to: later)
+        let resumed = try PortableArchive.player([book], to: player)
+        check(resumed.copies.count == 1 && resumed.skipped.first?.contains("1 matching file") == true)
+        let appeared = try PortableArchive.file(resumed.copies[0].target, in: player)
+        try changed.write(to: appeared)
+        do {
+            _ = try PortableArchive.perform(resumed)
+            fatalError("The player copy replaced a file added after preview")
+        } catch {
+            check(try Data(contentsOf: appeared) == changed)
+        }
+
+        let suite = "DownAudible.ArchiveCheck.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let worker = ArchiveWorker(media: MediaTools(toolDirectory: nil), defaultsSuite: suite)
+        let backupLayout = ArchiveLayout(root: backup, template: ArchiveLayout.defaultTemplate)
+        let entries = try PortableArchive.read(in: backup)
+        let linked = try await worker.attachPortableArchive(entries, account: "demo-account", marketplace: "uk", layout: backupLayout)
+        check(linked == 1)
+        let inventory = await worker.inventory(for: [book.asin], account: "demo-account", layout: backupLayout)
+        check(inventory[book.asin]?.files.count == 2)
+        try changed.write(to: second)
+        do {
+            _ = try await worker.attachPortableArchive(entries, account: "second-account", marketplace: "uk", layout: backupLayout)
+            fatalError("The portable archive attached an incomplete copy")
+        } catch PortableArchiveError.emptyArchive {}
+        do {
+            _ = try PortableArchive.file("../link.m4b", in: backup)
+            fatalError("The portable index accepted an outside path")
+        } catch PortableArchiveError.unsafePath {}
+        try manager.createSymbolicLink(at: backup.appending(component: "Linked"), withDestinationURL: archive)
+        do {
+            _ = try PortableArchive.file("Linked/First.m4b", in: backup)
+            fatalError("The portable index accepted a linked folder")
+        } catch PortableArchiveError.unsafePath {}
     }
 
     private static func checkTransferNotifications() {
@@ -1305,6 +1409,62 @@ struct ArchiveChecks {
         check(LibraryFilterSuggestions(field: .title, books: matching.map(\.book)).matching("win") == [cafe.title])
         check(filters.rows(in: bookList, search: "forest", excluding: .title, statusFor: status).isEmpty)
         check(filters.rows(in: bookList, search: "river", excluding: .title, statusFor: status).isEmpty)
+    }
+
+    private static func checkLibraryTitlePreferences() throws {
+        check(LibraryTitlePreferences.Rule.hidden.enableLabel(for: 1) == "Hide Book")
+        check(LibraryTitlePreferences.Rule.hidden.enableLabel(for: 3) == "Hide 3 Books")
+        check(LibraryTitlePreferences.Rule.ignored.enableLabel(for: 1) == "Ignore Downloads")
+        check(LibraryTitlePreferences.Rule.ignored.enableLabel(for: 3) == "Ignore 3 Books")
+        check(LibraryTitlePreferences.Rule.hidden.undoLabel(for: 1) == "Unhide")
+        check(LibraryTitlePreferences.Rule.hidden.undoLabel(for: 3) == "Unhide 3 Books")
+        let original = UUID()
+        let other = UUID()
+        let book = try matchingBook("The Second Catalogue", asin: "B000000042", authors: ["Demo Author"])
+        let title = LibraryTitlePreferences.Title(book)
+        var preferences = LibraryTitlePreferences()
+        preferences.set(.hidden, for: [title], account: original, enabled: true)
+        preferences.set(.ignored, for: [title], account: original, enabled: true)
+        preferences.markNew([book, book], account: original)
+        preferences.markNew([book], account: other)
+        preferences.suppressConfirmation(for: .hidden)
+        let data = try JSONEncoder().encode(preferences)
+        var restored = try JSONDecoder().decode(LibraryTitlePreferences.self, from: data)
+        check(restored.contains(book.id, rule: .hidden, account: original))
+        check(restored.contains(book.id, rule: .ignored, account: original))
+        check(!restored.contains(book.id, rule: .hidden, account: other))
+        check(!restored.contains(book.id, rule: .ignored, account: other))
+        let ignoredOnly = try matchingBook("An Ignored Title", asin: "B000000043", authors: ["Demo Author"])
+        let hiddenOnly = try matchingBook("A Hidden Title", asin: "B000000044", authors: ["Demo Author"])
+        restored.set(.ignored, for: [.init(ignoredOnly)], account: original, enabled: true)
+        restored.set(.hidden, for: [.init(hiddenOnly)], account: original, enabled: true)
+        let books = [book, ignoredOnly, hiddenOnly]
+        var filters = LibraryFilters()
+        func rows() -> [LibraryRow] {
+            filters.rows(in: books, search: "", statusFor: { _ in .downloaded }, hasTitleRule: { rule, book in
+                restored.contains(book.id, rule: rule, account: original)
+            })
+        }
+        check(rows().map(\.id) == [ignoredOnly.id])
+        check(rows().first?.statusLabel == "Ignored")
+        check(rows().first?.spokenStatus.contains("Downloaded") == true)
+        filters.visibility = .hidden
+        check(rows().map(\.id) == [book.id, hiddenOnly.id])
+        filters.visibility = .ignored
+        check(rows().map(\.id) == [book.id, ignoredOnly.id])
+        check(restored.pendingTitles(for: original) == [title])
+        check(restored.pendingTitles(for: other) == [title])
+        check(!restored.requiresConfirmation(for: .hidden) && restored.requiresConfirmation(for: .ignored))
+        restored.set(.hidden, for: [title], account: original, enabled: false)
+        check(!restored.contains(book.id, rule: .hidden, account: original))
+        check(restored.contains(book.id, rule: .ignored, account: original))
+        restored.clearPending([book.id], account: original)
+        check(restored.pendingTitles(for: original).isEmpty)
+        check(restored.pendingTitles(for: other) == [title])
+        restored.removeAccount(original)
+        check(!restored.contains(book.id, rule: .ignored, account: original))
+        restored.resetConfirmations()
+        check(restored.requiresConfirmation(for: .hidden) && restored.requiresConfirmation(for: .ignored))
     }
 
     private static func checkLibraryAudioCategories() {

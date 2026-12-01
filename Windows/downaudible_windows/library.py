@@ -29,9 +29,13 @@ from .cue import supports_cue
 from .dialog_layout import place_window
 from .library_catalog import (
     ACCESS,
+    HIDDEN_BOOKS,
+    IGNORED_BOOKS,
     PROGRESS,
+    SKIP_CONFIRMATIONS,
     Catalogue,
     access_label,
+    book_has_rule,
     book_identity,
     parse_tags,
     profile_id,
@@ -39,10 +43,11 @@ from .library_catalog import (
     refresh_label,
     tagged_book,
 )
+from .library_management import PendingBackupsDialog, book_rule_action, confirm_book_rule
 from .purchase_dates import purchase_date_options
 from .refusal import RetryAfter
 from .report_list import report_list
-from .settings_views import wrap_text
+from .settings_views import save_settings_changes, wrap_text
 from .spreadsheet import workbook_data
 from .state import DEFAULT_DOWNLOAD
 from .workspace_layout import WorkspacePanel
@@ -51,7 +56,11 @@ FILTER_FIELDS = {
     "Title": "title", "Author": "authors", "Series": "series", "Narrator": "narrators",
     "Genre": "genres", "Language": "language", "Release Year": "releaseYear", "Download Status": "status",
     "Tag": "tags", "Access": "access", "Listening Progress": "listeningProgress",
+    "Visibility": "visibility",
 }
+HIDDEN_TITLES = "Hidden Titles"
+IGNORED_TITLES = "Ignored Titles"
+TITLE_FILTER_RULES = {HIDDEN_TITLES: HIDDEN_BOOKS, IGNORED_TITLES: IGNORED_BOOKS}
 STATUS_ORDER = ("Not downloaded", "Incomplete", "Files missing", "Downloaded", "Matched", "Unavailable")
 STATUS_GROUPS = {
     "All Audiobooks": "Compare saved audio with the titles Audible offers for download.",
@@ -59,6 +68,7 @@ STATUS_GROUPS = {
     "Downloaded": "At least one complete audio copy is saved in your archive.",
     "Matched": "Audio is available from a file or folder you linked to the Library.",
     "Unavailable": "These titles need a local copy and Audible marks them as unavailable to download.",
+    "Ignored": "These titles are excluded from new audio downloads.",
 }
 AVAILABILITY = {"podcastSeries": "Podcast series", "offlineRestricted": "Offline restricted", "unpublished": "Unpublished"}
 COLUMNS = (
@@ -449,6 +459,7 @@ class LibraryPanel(WorkspacePanel):
         self._windows = {}
         self._rendering = False
         self._missing_count = 0
+        self._unfiltered_count = 0
         self._fetch_message = ""
         self._fetch_error = False
         self._status_message = ""
@@ -493,7 +504,7 @@ class LibraryPanel(WorkspacePanel):
         self.download_button.SetToolTip("Review what to save for the selected audiobooks.")
         self.missing_button.SetToolTip("Check for audiobooks without a complete saved or matched copy.")
         self.sort_button.SetToolTip("Choose how the audiobooks are ordered.")
-        self.filter_button.SetToolTip("Narrow the library by metadata, tags, access, listening progress, or download status.")
+        self.filter_button.SetToolTip("Narrow the library by metadata, tags, access, progress, download status, or visibility.")
         self.actions_button.SetToolTip("Open library status, matching, export, and other library commands.")
         for control in (self.download_button, self.missing_button, self.sort_button, self.filter_button, self.actions_button):
             actions.Add(control, 0, toolbar_flags, row_gap)
@@ -501,6 +512,15 @@ class LibraryPanel(WorkspacePanel):
         filter_row = wx.BoxSizer(wx.HORIZONTAL)
         self.filter_summary = wx.StaticText(self, style=wx.ST_NO_AUTORESIZE | wx.ST_ELLIPSIZE_END)
         filter_row.Add(self.filter_summary, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
+        self.title_filter_buttons = {}
+        for scope, caption, help_text in (
+            (HIDDEN_TITLES, "Unhide", "Show the selected titles in the Library again."),
+            (IGNORED_TITLES, "Include", "Include the selected titles in future audio downloads."),
+        ):
+            control = button(self, caption, lambda scope=scope: self.frame.guard(self.restore_filtered_titles, scope))
+            control.SetToolTip(help_text)
+            filter_row.Add(control, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, row_gap)
+            self.title_filter_buttons[scope] = control
         self.clear_filter_button = button(self, "Clear Filters", self.clear_filters)
         filter_row.Add(self.clear_filter_button)
         self.filter_row = top.Add(filter_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
@@ -716,7 +736,8 @@ class LibraryPanel(WorkspacePanel):
         if active and active.get("marketplace") in MARKETPLACES:
             updated["audible_marketplace"] = active["marketplace"]
         if removed_account is not None:
-            for key in ("matches", "match_folders", "automatic_matches", "library_sort", "library_tags", "saved_library_views"):
+            for key in ("matches", "match_folders", "automatic_matches", "library_sort", "library_tags",
+                        "saved_library_views", HIDDEN_BOOKS, IGNORED_BOOKS):
                 if removed_account in settings.get(key, {}):
                     updated[key] = {key_id: value for key_id, value in settings[key].items() if key_id != removed_account}
         previous = {key: settings[key] for key in updated if key in settings}
@@ -763,7 +784,7 @@ class LibraryPanel(WorkspacePanel):
                    for account in self.accounts]
         with self.client.session_change(account_id, None), self.client.widevine_change(account_id, None):
             self._persist_accounts(pending, self.active_account_id)
-        self.clear_catalogue(account_id)
+        self.clear_catalogue(account_id, keep_pending=True)
         if account_id == self.active_account_id:
             self._reload_account()
         elif self.all_accounts:
@@ -786,11 +807,11 @@ class LibraryPanel(WorkspacePanel):
             self.update_accounts()
             self.show_cached_catalogue()
 
-    def clear_catalogue(self, account_id):
+    def clear_catalogue(self, account_id, *, keep_pending=False):
         if not hasattr(self, "catalogue"):
             return
         try:
-            self.catalogue.remove(account_id)
+            self.catalogue.remove(account_id, keep_pending=keep_pending, persist=not self.frame.demo)
         except OSError:
             self.frame.error("The saved library could not be removed from the local data folder.")
 
@@ -908,7 +929,11 @@ class LibraryPanel(WorkspacePanel):
         def cached_status(book):
             return status[book_identity(book, self.active_account_id)]
 
-        rows = browse_books(self.books, self.search.GetValue(), self.filters, self.sort_field, self.sort_reverse, cached_status)
+        filters = {field: value for field, value in self.filters.items() if field != "visibility"}
+        displayed = self.displayed_library_books()
+        self._unfiltered_count = len(displayed)
+        rows = browse_books(displayed, self.search.GetValue(), filters, self.sort_field,
+                            self.sort_reverse, cached_status)
         transfers = self.frame.library_transfers()
         owners = self.signed_in_displayed_accounts()
         self._missing_count = sum(self.eligible_as_missing(book, cached_status, transfers, owners) for book in self.books)
@@ -971,15 +996,19 @@ class LibraryPanel(WorkspacePanel):
         else:
             self.filter_button.SetLabel("Filter Library")
         show = self.browsing and bool(self.filters)
-        if self.filter_row.IsShown() != show:
+        changed = self.filter_row.IsShown() != show
+        if changed:
             self.filter_row.Show(show)
+        for scope, control in self.title_filter_buttons.items():
+            changed = control.Show(show and self.filters.get("visibility") == scope) or changed
+        if changed:
             self.Layout()
 
     def update_status(self):
         if self._rendering:
             return
         selected = self.selected_books()
-        total = len(self.books)
+        total = self._unfiltered_count
         shown = len(self.list.rows)
         total_label = f"{shown} of {total}" if shown != total else str(total)
         status = self._fetch_message or f"{total_label} audiobooks   |   {len(selected)} selected   |   {self._missing_count} to download"
@@ -1000,9 +1029,11 @@ class LibraryPanel(WorkspacePanel):
             self.download_button.SetToolTip("Add books using the current batch’s options." if adding else
                                             "Review what to save for the selected audiobooks.")
             self.Layout()
-        eligible = self.frame.download_queue_additions(selected) if adding else self.frame.downloadable_books(selected)
+        eligible = self.frame.download_queue_additions(selected) if adding else self.frame.downloadable_books(selected, audio=False)
         self.download_button.Enable(bool(eligible) and (adding or not active))
         self.missing_button.Enable(self._missing_count > 0 and not active)
+        for scope, control in self.title_filter_buttons.items():
+            control.Enable(self.filters.get("visibility") == scope and bool(selected))
 
     def focus_search(self):
         if self.browsing:
@@ -1030,6 +1061,23 @@ class LibraryPanel(WorkspacePanel):
     def selected_books(self):
         return self.list.selected_books()
 
+    def displayed_library_books(self):
+        rule = TITLE_FILTER_RULES.get(self.filters.get("visibility"))
+        if rule:
+            return [book for book in self.books if book_has_rule(self.frame.settings, rule, book)]
+        return [book for book in self.books if not book_has_rule(self.frame.settings, HIDDEN_BOOKS, book)]
+
+    def toggle_title_filter(self, scope):
+        self.set_filter("visibility", "" if self.filters.get("visibility") == scope else scope)
+
+    def restore_filtered_titles(self, scope):
+        if self.filters.get("visibility") == scope:
+            self.change_book_rule(TITLE_FILTER_RULES[scope], self.selected_books(), enabled=False)
+            if self.list.rows:
+                self.list.focus_result()
+            else:
+                self.filter_button.SetFocus()
+
     def visible_books(self):
         return list(self.list.rows)
 
@@ -1052,6 +1100,7 @@ class LibraryPanel(WorkspacePanel):
     def eligible_as_missing(self, book, status_for, transfers, owners):
         owner = profile_id(book, self.active_account_id)
         return ((owner, book["asin"]) not in transfers and owner in owners and bool(book.get("isDownloadable"))
+                and not book_has_rule(self.frame.settings, IGNORED_BOOKS, book)
                 and status_for(book) in {"Not downloaded", "Incomplete", "Files missing"})
 
     def download_selection(self):
@@ -1065,14 +1114,15 @@ class LibraryPanel(WorkspacePanel):
         self.frame.request_missing_downloads()
 
     def display_status(self, book, status):
-        if status != "Files missing":
-            return status
-        missing = sorted({path.name for path in self.frame.missing_output_files(book)}, key=str.casefold)
-        if not missing:
-            return status
-        count = len(missing)
-        noun = "file" if count == 1 else "files"
-        return f"{count} {noun} missing: {', '.join(missing)}"
+        if status == "Files missing":
+            missing = sorted({path.name for path in self.frame.missing_output_files(book)}, key=str.casefold)
+            if missing:
+                count = len(missing)
+                noun = "file" if count == 1 else "files"
+                status = f"{count} {noun} missing: {', '.join(missing)}"
+        if book_has_rule(self.frame.settings, IGNORED_BOOKS, book):
+            return "Ignored" if status == "Not downloaded" else f"Ignored · {status}"
+        return status
 
     def set_sort(self, key, reverse=False):
         self.sort_field, self.sort_reverse = key, reverse
@@ -1154,16 +1204,20 @@ class LibraryPanel(WorkspacePanel):
         menu = wx.Menu()
         try:
             for title, field in FILTER_FIELDS.items():
-                if field in {"status", "access", "listeningProgress"}:
+                if field in {"status", "access", "listeningProgress", "visibility"}:
                     continue
                 current = self.filters.get(field)
                 item = menu.Append(wx.ID_ANY, f"{title} ({current})…" if current else f"{title}…")
                 menu.Bind(wx.EVT_MENU, lambda event, key=field, caption=title: self.edit_filter(key, caption), item)
-            for caption, field, values in (("Download Status", "status", STATUS_ORDER), ("Access", "access", ACCESS),
-                                           ("Listening Progress", "listeningProgress", PROGRESS)):
+            for caption, field, default, values in (
+                ("Download Status", "status", "Any Download Status", STATUS_ORDER),
+                ("Access", "access", "Any Access", ACCESS),
+                ("Listening Progress", "listeningProgress", "Any Listening Progress", PROGRESS),
+                ("Visibility", "visibility", "Visible Titles", tuple(TITLE_FILTER_RULES)),
+            ):
                 options = wx.Menu()
                 for value in ("", *values):
-                    item = options.AppendCheckItem(wx.ID_ANY, value or f"Any {caption}")
+                    item = options.AppendCheckItem(wx.ID_ANY, value or default)
                     item.Check(self.filters.get(field, "") == value)
                     options.Bind(wx.EVT_MENU, lambda event, key=field, selected=value: self.set_filter(key, selected), item)
                 menu.AppendSubMenu(options, caption)
@@ -1176,8 +1230,9 @@ class LibraryPanel(WorkspacePanel):
     def edit_filter(self, field, caption):
         values = []
         if self.frame.settings.get("filter_suggestions", True):
-            other_filters = {key: value for key, value in self.filters.items() if key != field}
-            matching = browse_books(self.books, self.search.GetValue(), other_filters, "title", False, self.status_for)
+            other_filters = {key: value for key, value in self.filters.items() if key not in {field, "visibility"}}
+            matching = browse_books(self.displayed_library_books(), self.search.GetValue(), other_filters,
+                                    "title", False, self.status_for)
             values = [value for book in matching for value in book_fields(book, field, self.status_for)]
         with LibraryFilterDialog(self, field, caption, self.filters.get(field, ""), values) as dialog:
             if dialog.ShowModal() == wx.ID_OK and dialog.value is not None:
@@ -1313,6 +1368,116 @@ class LibraryPanel(WorkspacePanel):
                       for book in self.books]
         self.render()
 
+    def change_book_rule(self, key, books, *, enabled):
+        settings = self.frame.settings
+        owners = {account["id"] for account in self.accounts}
+        changed = [book for book in books if profile_id(book, self.active_account_id) in owners
+                   and book_has_rule(settings, key, book) != enabled]
+        if not changed:
+            return
+        remember = False
+        suppressed = settings.get(SKIP_CONFIRMATIONS, {})
+        if enabled and not suppressed.get(key):
+            accepted, remember = confirm_book_rule(self, key, changed)
+            if not accepted:
+                return
+        updated = {owner: dict(entries) for owner, entries in settings.get(key, {}).items()}
+        for book in changed:
+            owner, asin = book_identity(book, self.active_account_id)
+            entries = updated.setdefault(owner, {})
+            if enabled:
+                entries[asin] = book.get("title") or asin
+            else:
+                entries.pop(asin, None)
+        with save_settings_changes(self.frame):
+            settings[key] = {owner: entries for owner, entries in updated.items() if entries}
+            if remember:
+                settings[SKIP_CONFIRMATIONS] = {**suppressed, key: True}
+        self.render()
+
+    def reset_book_rule_confirmations(self):
+        self.save_organisation(SKIP_CONFIRMATIONS, {})
+        self.frame.set_status("Library confirmations reset.")
+
+    def pending_backup_entries(self):
+        rows = []
+        transfers = self.frame.library_transfers()
+        for account in self.accounts:
+            owner = account["id"]
+            snapshot = self.catalogue.get(owner) or {}
+            current = {book["asin"]: book for book in snapshot.get("books", ())}
+            signed_in = self.is_signed_in(owner)
+            ignored = self.frame.settings.get(IGNORED_BOOKS, {}).get(owner, {})
+            complete = set()
+            for asin, title in snapshot.get("pending", {}).items():
+                book = (tagged_book(current[asin], account, self.frame.settings.get("library_tags", {}))
+                        if asin in current else None)
+                if book is not None and self.status_for(book) in {"Downloaded", "Matched"}:
+                    complete.add(asin)
+                    continue
+                ready = False
+                if asin in ignored:
+                    status = "Ignored for downloads"
+                elif (owner, asin) in transfers:
+                    status = "In download queue"
+                elif not signed_in:
+                    status = "Sign in to download"
+                elif book is None:
+                    status = "Not in current library"
+                elif not book.get("isDownloadable", True):
+                    status = "Unavailable"
+                else:
+                    ready, status = True, "Ready to download"
+                rows.append({"_account_id": owner, "asin": asin, "title": title, "accountName": account["name"],
+                             "status": status, "ready": ready, "book": book})
+            if complete:
+                self.catalogue.clear_pending(owner, complete, persist=not self.frame.demo)
+        return sorted(rows, key=lambda entry: (entry["title"].casefold(), entry["accountName"].casefold(), entry["asin"]))
+
+    def clear_finished_backups(self, batch):
+        archive = batch["settings"].get("archive_root")
+        if not isinstance(archive, str) or not archive:
+            return
+        root = Path(archive).resolve()
+        completed = {}
+        for job in batch["jobs"]:
+            if (job["kind"] != "Download" or job["status"] not in {"Completed", "Warning"}
+                    or not job.get("options", {}).get("downloadAudio")):
+                continue
+            owner, asin = job.get("account_id"), job["book"]["asin"]
+            snapshot = self.catalogue.get(owner)
+            if snapshot is None or asin not in snapshot["pending"]:
+                continue
+            book = dict(job["book"], _account_id=owner)
+            if any(copy.is_complete() for copy in self.frame.archived_audio_copies(book, root=root)):
+                completed.setdefault(owner, set()).add(asin)
+        for owner, asins in completed.items():
+            try:
+                self.catalogue.clear_pending(owner, asins, persist=not self.frame.demo)
+            except OSError as error:
+                self.frame.set_status(f"Could not update new titles: {error}")
+
+    def dismiss_pending_backups(self, entries):
+        grouped = {}
+        for entry in entries:
+            owner, asin = book_identity(entry)
+            grouped.setdefault(owner, set()).add(asin)
+        for owner, asins in grouped.items():
+            self.catalogue.clear_pending(owner, asins, persist=not self.frame.demo)
+
+    def queue_pending_backups(self, entries):
+        if self.frame.queue.pending:
+            self.frame.set_status("Wait for the current batch before downloading new titles.")
+            return False
+        selected = {book_identity(entry) for entry in entries}
+        books = [entry["book"] for entry in self.pending_backup_entries()
+                 if entry["ready"] and book_identity(entry) in selected]
+        return bool(self.frame.enqueue_books(books, {"downloadAudio": True})) if books else False
+
+    def show_pending_backups(self, parent=None):
+        with PendingBackupsDialog(parent or self, self) as dialog:
+            return dialog.ShowModal() == wx.ID_OK
+
     def show_library_changes(self):
         with self.library_changes_dialog() as dialog:
             dialog.ShowModal()
@@ -1330,12 +1495,20 @@ class LibraryPanel(WorkspacePanel):
                 for column, text in enumerate((refresh_label(entry, ""), change["change"], change["title"]), 1):
                     rows.SetItem(index, column, text)
         layout.Add(rows, 1, wx.EXPAND | wx.ALL, dialog.FromDIP(12))
+        def new_titles():
+            if self.show_pending_backups(dialog):
+                dialog.EndModal(wx.ID_OK)
+
+        actions = wx.WrapSizer(wx.HORIZONTAL, 0)
+        actions.Add(button(dialog, "Download New Titles…", lambda: self.frame.guard(new_titles)),
+                    0, wx.RIGHT, dialog.FromDIP(8))
+        actions.AddStretchSpacer()
         close = button(dialog, "Close", lambda: dialog.EndModal(wx.ID_CLOSE))
         dialog.SetEscapeId(close.GetId())
-        layout.Add(close, 0, wx.ALIGN_RIGHT | wx.LEFT | wx.RIGHT | wx.BOTTOM, dialog.FromDIP(12))
+        actions.Add(close)
+        layout.Add(actions, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, dialog.FromDIP(12))
         dialog.SetSizer(layout)
-        dialog.SetSize(dialog.FromDIP((760, 430)))
-        dialog.CentreOnParent()
+        place_window(dialog, (760, 430), (450, 285))
         rows.SetFocus()
         return dialog
 
@@ -1402,10 +1575,30 @@ class LibraryPanel(WorkspacePanel):
         if self._refresh_request is not None:
             self._refresh_request.set()
 
-    def _menu_action(self, menu, title, action, enabled=True):
-        item = menu.Append(wx.ID_ANY, title)
+    def _menu_action(self, menu, title, action, enabled=True, *, checked=None):
+        item = menu.Append(wx.ID_ANY, title) if checked is None else menu.AppendCheckItem(wx.ID_ANY, title)
+        if checked is not None:
+            item.Check(checked)
         item.Enable(enabled)
         menu.Bind(wx.EVT_MENU, lambda event: self.frame.guard(action), item)
+
+    def populate_title_rule_actions(self, menu, books):
+        if not books:
+            return
+        settings = self.frame.settings
+        hidden = sum(book_has_rule(settings, HIDDEN_BOOKS, book) for book in books)
+        visible = len(books) - hidden
+        if visible:
+            self._menu_action(menu, book_rule_action(HIDDEN_BOOKS, visible),
+                              lambda: self.change_book_rule(HIDDEN_BOOKS, books, enabled=True))
+        if hidden:
+            self._menu_action(menu, book_rule_action(HIDDEN_BOOKS, hidden, enabled=False),
+                              lambda: self.change_book_rule(HIDDEN_BOOKS, books, enabled=False))
+        ignored = sum(book_has_rule(settings, IGNORED_BOOKS, book) for book in books)
+        all_ignored = ignored == len(books)
+        affected = ignored if all_ignored else len(books) - ignored
+        self._menu_action(menu, book_rule_action(IGNORED_BOOKS, affected),
+                          lambda: self.change_book_rule(IGNORED_BOOKS, books, enabled=not all_ignored), checked=all_ignored)
 
     def populate_folder_actions(self, menu):
         folder = self.frame.matched_folder()
@@ -1418,7 +1611,7 @@ class LibraryPanel(WorkspacePanel):
         self._menu_action(menu, "Stop Matching This Folder", self.frame.stop_matching_folder,
                           self.signed_in and folder is not None)
 
-    def populate_selected_book_actions(self, menu, books):
+    def populate_selected_book_actions(self, menu, books, *, title_rules=True):
         book = books[0] if len(books) == 1 else None
         matches = self.frame.match_paths(book) if book else []
         owners = {profile_id(selected, self.active_account_id) for selected in books}
@@ -1432,6 +1625,8 @@ class LibraryPanel(WorkspacePanel):
             self._menu_action(menu, "Check This Title…", lambda: self.show_title_check(book), signed_in)
             self._menu_action(menu, "View Annotations…", lambda: self.show_annotations(book), signed_in)
         self._menu_action(menu, "Tags…", lambda: self.edit_tags(books), bool(books))
+        if title_rules:
+            self.populate_title_rule_actions(menu, books)
         self._menu_action(menu, "Export Selected to Goodreads…", lambda: self.export_to_goodreads(books), bool(books))
         files = sorted({path for selected in books for path in self.frame.files_for_book(selected) if path.is_file()})
         cue_files = [path for path in files if supports_cue(path)]
@@ -1440,6 +1635,8 @@ class LibraryPanel(WorkspacePanel):
                               not self.frame.media_views.cue_work.running)
         self._menu_action(menu, "Show Audio in File Explorer", lambda: self.open_paths(files, self.frame.show_file), bool(files))
         self._menu_action(menu, "Open Audio in Default Player", lambda: self.open_paths(files, self.frame.open_file), bool(files))
+        self._menu_action(menu, "Copy to Portable Player…", lambda: self.frame.archive_tools.copy_to_player(books),
+                          any(path.suffix.casefold() in {".m4b", ".m4a", ".mp3"} for path in files))
         menu.AppendSeparator()
         self._menu_action(menu, "Copy Title", lambda: self.copy_value(books, "title"), book is not None)
         self._menu_action(menu, "Copy ASINs" if len(books) > 1 else "Copy ASIN",
@@ -1458,12 +1655,16 @@ class LibraryPanel(WorkspacePanel):
             self._menu_action(menu, "Recheck Saved Files", self.frame.recheck_saved_files, self.browsing)
             self._menu_action(menu, "Refresh All Accounts", lambda: self.refresh(all_accounts=True), bool(self.accounts))
             self._menu_action(menu, "Library Changes…", self.show_library_changes, bool(self.accounts))
+            self._menu_action(menu, "Download New Titles…", self.show_pending_backups, bool(self.accounts))
             saved = wx.Menu()
             self.populate_saved_views(saved)
             menu.AppendSubMenu(saved, "Saved Views")
             menu.AppendSeparator()
             self.populate_folder_actions(menu)
             self._menu_action(menu, "Verify and Repair Archive…", self.frame.media_views.verify, signed_in and not self.all_accounts)
+            self._menu_action(menu, "Export Archive Index…", self.frame.archive_tools.export_index, signed_in)
+            self._menu_action(menu, "Open Archive…", self.frame.archive_tools.open_archive)
+            self._menu_action(menu, "Repair from Backup…", self.frame.archive_tools.repair_from_backup)
             menu.AppendSeparator()
             self._menu_action(menu, "Export Library…", self.export_books, bool(self.books))
             self._menu_action(menu, "Export Visible Results…", lambda: self.export_books(True), bool(self.list.rows))
@@ -1473,7 +1674,7 @@ class LibraryPanel(WorkspacePanel):
             self._menu_action(menu, "Download Missing PDFs…", self.frame.request_missing_pdfs, bool(self.books))
             if books := self.selected_books():
                 selected = wx.Menu()
-                self.populate_selected_book_actions(selected, books)
+                self.populate_selected_book_actions(selected, books, title_rules=False)
                 menu.AppendSubMenu(selected, "Selected Books")
             self.actions_button.PopupMenu(menu)
         finally:
@@ -1503,9 +1704,11 @@ class LibraryPanel(WorkspacePanel):
                 self._menu_action(menu, "Add Selected to Queue…", lambda: self.frame.review_add(additions), bool(additions))
             else:
                 ready = bool(downloadable) and not self.frame.queue.pending
+                can_review = bool(self.frame.downloadable_books(books, audio=False)) and not self.frame.queue.pending
                 self._menu_action(menu, "Download Selected", lambda: self.frame.request_selected_downloads(books), ready)
-                self._menu_action(menu, "Download Selected As…", lambda: self.frame.review_download(books), ready)
-                partial = any(book.get("isDownloadable") and self.frame.has_incomplete_download(book) for book in books)
+                self._menu_action(menu, "Download Selected As…", lambda: self.frame.review_download(books), can_review)
+                partial = any(book.get("isDownloadable") and self.frame.has_incomplete_download(book)
+                              for book in self.frame.downloadable_books(books, audio=True))
                 self._menu_action(menu, "Restart Incomplete Downloads…", self.restart_selected_downloads,
                                   partial and not self.frame.queue.pending)
             menu.AppendSeparator()
@@ -1631,15 +1834,20 @@ class LibraryStatusDialog(wx.Dialog):
         filter_by = names[selected]
         transfers = self.library.frame.library_transfers()
         groups = {name: [] for name in names}
-        for book in self.library.books:
+        for book in self.library.displayed_library_books():
             status = self.library.status_for(book)
             downloadable = book.get("isDownloadable")
+            ignored = book_has_rule(self.library.frame.settings, IGNORED_BOOKS, book)
             availability = "Available" if downloadable else AVAILABILITY.get(book.get("downloadUnavailableReason"), "Unavailable")
             row = dict(book, local_audio="No local audio" if status == "Unavailable" else status,
                        availability=availability, transfer=transfers.get(book_identity(book, self.library.active_account_id), ""))
             groups["All Audiobooks"].append(row)
-            category = status if status in {"Downloaded", "Matched"} else "To Download" if downloadable else "Unavailable"
-            groups[category].append(row)
+            if ignored:
+                groups["Ignored"].append(row)
+            if status in {"Downloaded", "Matched"}:
+                groups[status].append(row)
+            elif not ignored:
+                groups["To Download" if downloadable else "Unavailable"].append(row)
         labels = [f"{name} ({len(groups[name])})" for name in names]
         if self.statuses.GetStrings() != labels:
             self.statuses.Set(labels)

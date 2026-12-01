@@ -9,6 +9,9 @@ from .state import read_json, write_json
 ACCESS = ("Indefinite Access", "Audible Plus", "Other Titles", "Unknown")
 PROGRESS = ("Not Started", "In Progress", "Finished", "Unknown")
 CATALOGUE_OPTIONS = ("podcasts", "purchaseStart", "purchaseEnd")
+HIDDEN_BOOKS = "library_hidden_books"
+IGNORED_BOOKS = "library_ignored_books"
+SKIP_CONFIRMATIONS = "skip_library_confirmations"
 
 
 def profile_id(book, fallback=None):
@@ -17,6 +20,11 @@ def profile_id(book, fallback=None):
 
 def book_identity(book, fallback=None):
     return profile_id(book, fallback), book["asin"]
+
+
+def book_has_rule(settings, key, book, fallback=None):
+    owner, asin = book_identity(book, fallback or settings.get("audible_account"))
+    return asin in settings.get(key, {}).get(owner, {})
 
 
 def access_label(book):
@@ -76,6 +84,10 @@ class Catalogue:
                         or any(not isinstance(change, dict) or not isinstance(change.get("title"), str)
                                or not isinstance(change.get("change"), str) for change in value["changes"])):
                     value = None
+                elif not isinstance(pending := value.get("pending"), dict) or any(
+                    not isinstance(asin, str) or not isinstance(title, str) for asin, title in pending.items()
+                ):
+                    value["pending"] = {}
             except (OSError, ValueError, TypeError, RecursionError):
                 value = None
             self.entries[account_id] = value
@@ -86,23 +98,46 @@ class Catalogue:
         scope = {key: options.get(key) for key in CATALOGUE_OPTIONS}
         books = list({book["asin"]: dict(book) for book in books}.values())
         changes = []
+        pending = dict(old.get("pending", {})) if old else {}
         if old and old["options"] == scope:
             previous = {book["asin"]: book for book in old["books"]}
             current = {book["asin"]: book for book in books}
             for items, other, label in ((current, previous, "Added"), (previous, current, "No longer listed")):
                 changes.extend({"title": book.get("title") or asin, "asin": asin, "change": label}
                                for asin, book in items.items() if asin not in other)
+            pending.update({asin: book.get("title") or asin for asin, book in current.items()
+                            if asin in pending or asin not in previous})
         entry = {"version": 1, "date": (now or datetime.now(UTC)).isoformat(), "options": scope,
-                 "books": books, "changes": changes}
+                 "books": books, "changes": changes, "pending": pending}
         # Keep a usable in-memory snapshot if the local data folder cannot be written.
         self.entries[account_id] = entry
         if persist:
             write_json(self.path(account_id), entry)
         return entry
 
-    def remove(self, account_id):
+    def clear_pending(self, account_id, asins, *, persist=True):
+        old = self.get(account_id)
+        if old is None:
+            return
+        pending = {asin: title for asin, title in old.get("pending", {}).items() if asin not in asins}
+        if pending == old.get("pending", {}):
+            return
+        updated = dict(old, pending=pending)
+        if persist:
+            write_json(self.path(account_id), updated)
+        self.entries[account_id] = updated
+
+    def remove(self, account_id, *, keep_pending=False, persist=True):
+        old = self.get(account_id) if keep_pending else None
+        if old and old.get("pending"):
+            entry = {"version": 1, "date": "", "options": {}, "books": [], "changes": [], "pending": old["pending"]}
+            if persist:
+                write_json(self.path(account_id), entry)
+            self.entries[account_id] = entry
+            return
+        if persist:
+            self.path(account_id).unlink(missing_ok=True)
         self.entries[account_id] = None
-        self.path(account_id).unlink(missing_ok=True)
 
 
 def refresh_label(snapshot, prefix="Last refreshed "):

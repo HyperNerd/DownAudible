@@ -8,12 +8,17 @@ from pathlib import Path
 import wx
 
 from .archive import ArchiveError, ArchiveLayout
-from .media import AUDIO_FORMATS, valid_activation_bytes
+from .download_presets import BUILT_IN_PRESETS, available_name, built_in_settings, stored_presets
+from .media import AUDIO_FORMATS, ConversionOptions, valid_activation_bytes
 from .queue import RETRYABLE, accepts_activation_bytes
 from .report_list import report_list
-from .settings_views import DOWNLOAD_CHOICES, Form, labeled, place_dialog
+from .settings_views import DOWNLOAD_CHOICES, Form, labeled, place_dialog, save_settings_changes
 from .workspace_layout import WorkspacePanel
-from .state import OPEN_AFTER_SAVING, native_folder_template
+from .state import DEFAULT_CONVERSION, DEFAULT_DOWNLOAD, OPEN_AFTER_SAVING, native_folder_template
+
+
+OUTPUT_FORMATS = (("m4b", "M4B"), ("m4a", "M4A"), ("mp3", "MP3"))
+CHAPTER_MODES = (("single", "One file"), ("separate", "Separate chapter files"))
 
 
 def selected_rows(control):
@@ -41,7 +46,7 @@ def download_example_paths(settings, book, options, source_format=None):
                                          options["destination"])
     if not layout.is_valid:
         raise ArchiveError("Check the folder and filename templates.")
-    conversion = settings["conversion"]
+    conversion = options.get("conversion", settings["conversion"])
     requested_format = "aaxc" if settings["api"]["format"] == "aaxcOnly" else "aax"
     paths = []
     if options["downloadAudio"]:
@@ -63,32 +68,45 @@ def download_example_paths(settings, book, options, source_format=None):
 class DownloadDialog(wx.Dialog):
     def __init__(self, frame, books, options=None, title="Download As"):
         super().__init__(frame, title=title, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self.frame = frame
         self.settings = frame.settings
-        self.book = books[0]
+        self.presets = stored_presets(frame.settings)
+        self.books = books
         self.options = dict(deepcopy(frame.settings["download"]), **(options or {}))
+        self.conversion = dict(deepcopy(frame.settings["conversion"]))
+        self.options["conversion"] = self.conversion
         self.options.setdefault("destination", frame.settings["archive_root"])
         self.options.setdefault("folder_template", frame.settings["folder_template"])
         self.restart = self.options.get("restart", False)
         if self.restart:
             self.options["downloadAudio"] = True
-        files = [] if self.restart else frame.files_for_book(self.book)
-        self.source_format = next((path.suffix.lstrip(".").casefold() for path in files if path.is_file()), None)
         self.form = Form(self)
         name = books[0]["title"] if len(books) == 1 else f"{len(books)} selected books"
         self.form.heading(name)
         if self.restart:
             self.form.note("Restart discards saved partial audio and downloads the selected books from the beginning.")
+        self.preset_button = wx.Button(self.form, label="Apply Preset")
+        self.preset_button.Bind(wx.EVT_BUTTON, self.show_presets)
+        manage = wx.Button(self.form, label="Manage Presets")
+        manage.Bind(wx.EVT_BUTTON, self.manage_presets)
+        actions = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
+        actions.Add(self.preset_button, 0, wx.RIGHT | wx.BOTTOM, self.FromDIP(6))
+        actions.Add(manage)
+        self.form.add_row(actions, wx.EXPAND)
         checks = {}
         for key, label in DOWNLOAD_CHOICES:
-            if key == "convert":
-                label = f"Convert to {frame.settings['conversion']['format'].upper()}"
             checks[key] = self.form.check(self.options, key, label)
             checks[key].Bind(wx.EVT_CHECKBOX, self._update_preview)
+        self.checks = checks
         self.download_audio = checks["downloadAudio"]
         self.convert = checks["convert"]
         self.keep_original = checks["keepOriginal"]
         self.download_audio.Enable(not self.restart)
-        self.form.note("Choose the output format in Conversion settings. Starting this batch saves these options for future downloads.")
+        self.output_format = self.form.choice(self.conversion, "format", "Output format", OUTPUT_FORMATS)
+        self.chapters = self.form.choice(self.conversion, "chapter_mode", "Chapters", CHAPTER_MODES)
+        for control in (self.output_format, self.chapters):
+            control.Bind(wx.EVT_CHOICE, self._update_preview)
+        self.form.note("These options apply to this batch. Use as download defaults saves them for future downloads.")
         if self.restart:
             destination = wx.TextCtrl(self.form, value=self.options["destination"], style=wx.TE_READONLY)
             self.form.row(wx.StaticText(self.form, label="Save to"), destination)
@@ -100,7 +118,7 @@ class DownloadDialog(wx.Dialog):
                                   getter=native_folder_template)
         template.Bind(wx.EVT_TEXT, self._update_preview)
         self.form.note("Use fields such as {format}, {author}, {title}, and {asin}. Separate folders with a backslash.")
-        self.form.choice(self.options, "open_after_saving", "Open after saving", OPEN_AFTER_SAVING)
+        self.open_after_saving = self.form.choice(self.options, "open_after_saving", "Open after saving", OPEN_AFTER_SAVING)
         self.form.heading("Example paths")
         self.preview = labeled(wx.TextCtrl(self.form, style=wx.TE_MULTILINE | wx.TE_READONLY,
                                            size=(-1, self.FromDIP(80))), "Example paths")
@@ -108,28 +126,134 @@ class DownloadDialog(wx.Dialog):
         self.form.complete()
         layout = wx.BoxSizer(wx.VERTICAL)
         layout.Add(self.form, 1, wx.EXPAND | wx.ALL, self.FromDIP(6))
+        self.remember = wx.CheckBox(self, label="Use as download defaults")
+        self.remember.SetToolTip("Save these options and destination for future downloads.")
+        footer = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
+        footer.Add(self.remember, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(10))
+        footer.AddStretchSpacer()
         buttons = self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL)
         self.primary = self.FindWindow(wx.ID_OK)
         self.primary.SetLabel("Restart" if self.restart else "Download")
         self.primary.SetDefault()
-        layout.Add(buttons, 0, wx.EXPAND | wx.ALL, self.FromDIP(10))
+        footer.Add(buttons, 0, wx.ALIGN_CENTER_VERTICAL)
+        layout.Add(footer, 0, wx.EXPAND | wx.ALL, self.FromDIP(10))
         self.SetSizer(layout)
-        place_dialog(self, frame, preferred=(700, 560), minimum=(470, 370))
+        place_dialog(self, frame, preferred=(700, 660), minimum=(470, 370))
         self.Bind(wx.EVT_BUTTON, self._apply, id=wx.ID_OK)
         self._update_preview()
+
+    def show_presets(self, event):
+        menu = wx.Menu()
+        try:
+            for name in BUILT_IN_PRESETS:
+                choice = menu.Append(wx.ID_ANY, name)
+                menu.Bind(wx.EVT_MENU, lambda _event, title=name: self.apply_preset(title), choice)
+            if self.presets:
+                menu.AppendSeparator()
+                for name in self.presets:
+                    choice = menu.Append(wx.ID_ANY, name.replace("&", "&&"))
+                    menu.Bind(wx.EVT_MENU, lambda _event, title=name: self.apply_preset(title), choice)
+            event.GetEventObject().PopupMenu(menu)
+        finally:
+            menu.Destroy()
+
+    def apply_preset(self, name):
+        self.form.apply()
+        if name in BUILT_IN_PRESETS:
+            options, conversion = built_in_settings(name, self.options)
+        else:
+            preset = self.presets[name]
+            options, conversion = preset["download"], preset["conversion"]
+        for key, control in self.checks.items():
+            control.SetValue(bool(options[key]) or (key == "downloadAudio" and self.restart))
+        self.conversion.update(conversion)
+        self.output_format.SetStringSelection(conversion["format"].upper())
+        self.chapters.SetSelection(next(index for index, (mode, _) in enumerate(CHAPTER_MODES)
+                                        if mode == conversion["chapter_mode"]))
+        after = dict(OPEN_AFTER_SAVING)
+        self.open_after_saving.SetStringSelection(after.get(options["open_after_saving"], after["off"]))
+        self._update_preview()
+
+    def manage_presets(self, event):
+        menu = wx.Menu()
+        try:
+            save = menu.Append(wx.ID_ANY, "Save as Preset…")
+            menu.Bind(wx.EVT_MENU, self.save_preset, save)
+            if self.presets:
+                remove = wx.Menu()
+                menu.AppendSubMenu(remove, "Remove Preset")
+                for name in self.presets:
+                    choice = remove.Append(wx.ID_ANY, name.replace("&", "&&"))
+                    menu.Bind(wx.EVT_MENU, lambda _event, title=name: self.remove_preset(title), choice)
+            event.GetEventObject().PopupMenu(menu)
+        finally:
+            menu.Destroy()
+
+    def save_preset(self, _event):
+        self.form.apply()
+        try:
+            ConversionOptions.read(self.conversion).validate()
+        except ValueError as error:
+            wx.MessageBox(str(error), "Check Conversion Options", wx.OK | wx.ICON_ERROR, self)
+            return
+        with wx.TextEntryDialog(self, "Enter a unique name for these audio and companion file options.",
+                                "Save Download Preset") as dialog:
+            while dialog.ShowModal() == wx.ID_OK:
+                name = available_name(dialog.GetValue(), self.presets)
+                if name:
+                    preset = {
+                        "download": {key: self.options[key] for key in DEFAULT_DOWNLOAD},
+                        "conversion": {key: self.conversion[key] for key in DEFAULT_CONVERSION},
+                    }
+                    self.write_presets({**self.presets, name: preset})
+                    return
+                wx.MessageBox("Use a unique name with up to 80 characters.", "Save Download Preset",
+                              wx.OK | wx.ICON_WARNING, self)
+
+    def remove_preset(self, name):
+        with wx.MessageDialog(self, f"Remove the download preset “{name}”?", "Remove Download Preset",
+                              wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION) as dialog:
+            dialog.SetYesNoLabels("Remove", "Cancel")
+            if dialog.ShowModal() == wx.ID_YES:
+                self.write_presets({key: preset for key, preset in self.presets.items() if key != name})
+
+    def write_presets(self, presets):
+        try:
+            with save_settings_changes(self.frame):
+                self.settings["download_presets"] = presets
+        except (OSError, ValueError) as error:
+            wx.MessageBox(str(error), "Download Presets Could Not Be Saved", wx.OK | wx.ICON_ERROR, self)
+        else:
+            self.presets = presets
 
     def _preview_text(self):
         if not self.options["destination"].strip():
             raise ValueError("Choose where to save the files.")
-        paths = download_example_paths(self.settings, self.book, self.options, self.source_format)
+        if self.options["downloadAudio"] and self.options["convert"]:
+            ConversionOptions.read(self.conversion).validate()
+        eligible = self.frame.downloadable_books(self.books, audio=self.options["downloadAudio"])
+        if not eligible:
+            raise ValueError("All selected titles are ignored for audio downloads.")
+        files = [] if self.restart else self.frame.files_for_book(eligible[0])
+        source = next((path.suffix.lstrip(".").casefold() for path in files if path.is_file()), None)
+        paths = download_example_paths(self.settings, eligible[0], self.options, source)
         if not paths:
             raise ValueError("Choose audio or at least one companion file.")
+        skipped = len(self.books) - len(eligible)
+        if skipped:
+            paths.insert(0, "One ignored title will be skipped." if skipped == 1 else f"{skipped} ignored titles will be skipped.")
         return "\n".join(paths)
 
     def _update_preview(self, event=None):
         self.form.apply()
+        label = f"Convert to {self.conversion['format'].upper()}"
+        if self.convert.GetLabel() != label:
+            self.convert.SetLabel(label)
+            labeled(self.convert, label)
         self.convert.Enable(self.options["downloadAudio"])
-        self.keep_original.Enable(self.options["downloadAudio"] and self.options["convert"])
+        converting = self.options["downloadAudio"] and self.options["convert"]
+        for control in (self.keep_original, self.output_format, self.chapters):
+            control.Enable(converting)
         try:
             text = self._preview_text()
         except (OSError, ValueError) as error:

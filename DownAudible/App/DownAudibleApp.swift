@@ -105,6 +105,7 @@ struct DownAudibleApp: App {
                     .disabled(!model.signedIn || model.isRefreshing || model.isScanning || model.isCheckingFiles)
                     .appHelp("Check that the saved or matched audio files are still present.")
                     ArchiveVerificationButton(model: model)
+                    PortableArchiveCommands(model: model)
 
                     Divider()
                     LibraryContextCommands(model: model)
@@ -355,6 +356,9 @@ struct WorkspaceView: View {
         }
         .sheet(isPresented: $model.showingArchiveVerification) {
             ArchiveVerificationView(model: model)
+        }
+        .sheet(item: $model.portableArchiveRequest) { request in
+            PortableArchiveView(model: model, request: request)
         }
         .sheet(item: $model.titleCheckRequest) { request in
             TitleInsightsView(request: request)

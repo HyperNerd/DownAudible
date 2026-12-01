@@ -17,7 +17,7 @@ enum FixtureMenu {
 
 extension HelpCapture {
     func captureMenus() throws {
-        try capture("library-actions", title: "Library", size: (1080, 495), menu: .toolbar("Library Actions")) {
+        try capture("library-actions", title: "Library", size: (1080, 760), menu: .toolbar("Library Actions")) {
             workspace(.library)
         }
         try capture("download-menu", title: "Library", size: (1080, 405), menu: .toolbar("Download")) {
@@ -35,10 +35,14 @@ extension HelpCapture {
         try capture("library-filter-menu", title: "Library", size: (1080, 405), menu: .toolbar("Filter Library")) {
             workspace(.library)
         }
-        try capture("library-book-menu", title: "Library", size: (1080, 405), menu: .row("Demo Book 3")) {
-            workspace(.library)
+        if let ignored = model.books.first(where: { $0.title == "Demo Book 3" }) {
+            model.seedHelpScreenshotTitleRules(ignored: [ignored])
+            defer { model.seedHelpScreenshotTitleRules() }
+            try capture("library-book-menu", title: "Library", size: (1080, 575), menu: .row(ignored.title)) {
+                workspace(.library)
+            }
         }
-        try capture("library-saved-book-menu", title: "Library", size: (1080, 405), menu: .row("Demo Book 1")) {
+        try capture("library-saved-book-menu", title: "Library", size: (1080, 575), menu: .row("Demo Book 1")) {
             workspace(.library)
         }
         try capture("transfer-output-menu", title: "Downloads", size: (870, 396), menu: .row("Demo Book 1")) {
@@ -64,6 +68,9 @@ extension HelpCapture {
     }
 
     func captureAlerts() throws {
+        if let book = model.books.first {
+            try captureAlert("library-title-confirmation", WorkspaceModel.titleRuleConfirmation(.hidden, titles: [.init(book)]))
+        }
         try captureAlert("quit-progress", DownAudibleAppDelegate.transferQuitAlert())
         try captureAlert("quit-save-failed", DownAudibleAppDelegate.queueSaveFailureAlert(
             TransferQueueStore.helpScreenshotSaveError, quitting: true
@@ -205,12 +212,16 @@ func captureFixtureMenu(arguments: [String]) throws {
     default:
         throw MenuCaptureError.incorrectArguments
     }
-    let deadline = Date().addingTimeInterval(2)
+    let deadline = Date().addingTimeInterval(3)
     while Date() < deadline {
         if let number = popupWindowNumber(pid: pid) {
             let destination = URL(filePath: arguments[3])
-            try captureMenuWindow(number, to: destination)
-            return
+            do {
+                try captureMenuWindow(number, to: destination)
+                return
+            } catch MenuCaptureError.invalidImage {
+                // The menu window appears before its opening animation paints the content.
+            }
         }
         Thread.sleep(forTimeInterval: 0.04)
     }

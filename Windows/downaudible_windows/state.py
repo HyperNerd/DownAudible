@@ -39,6 +39,7 @@ DEFAULTS = {
     "check_updates": False, "update_choice_made": False, "install_updates": False,
     "audible_accounts": [], "audible_account": None,
     "api": DEFAULT_API, "download": DEFAULT_DOWNLOAD, "conversion": DEFAULT_CONVERSION,
+    "download_presets": {},
     "archive_root": "", "folder_template": DEFAULT_FOLDER_TEMPLATE, "filename_template": "",
     "chapter_filename_template": "{title} - {chapterNumber} - {chapter}",
     "keep_aax_filename": False, "filename_style": "unicode",
@@ -49,6 +50,7 @@ DEFAULTS = {
     "continue_after_error": True, "show_progress": True, "log_level": "off", "log_file": "",
     "notifications": {}, "filter_suggestions": True, "matches": {}, "match_folders": {},
     "background_library_refresh": False, "saved_library_views": {}, "library_tags": {},
+    "library_hidden_books": {}, "library_ignored_books": {}, "skip_library_confirmations": {},
     "audiobookshelf": {"server": "", "library_id": "", "folder_id": "", "auto_upload": False, "include_pdf": False},
 }
 
@@ -74,7 +76,7 @@ def read_json(path: Path):
         return None
 
 
-def write_json(path: Path, value) -> None:
+def write_json(path: Path, value, *, max_bytes: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temp_name = tempfile.mkstemp(prefix=f".{path.stem}-", suffix=".tmp", dir=path.parent)
     temp = Path(temp_name)
@@ -83,6 +85,8 @@ def write_json(path: Path, value) -> None:
             json.dump(value, stream, ensure_ascii=False, indent=2, allow_nan=False)
             stream.write("\n")
             stream.flush()
+            if max_bytes is not None and os.fstat(stream.fileno()).st_size > max_bytes:
+                raise ValueError(f"{path.name} is too large.")
             os.fsync(stream.fileno())
         os.replace(temp, path)
     finally:

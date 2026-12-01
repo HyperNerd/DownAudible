@@ -6,7 +6,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, call, patch
 
-from downaudible_windows.state import DEFAULT_DOWNLOAD, DEFAULTS
+from downaudible_windows.download_presets import available_name, built_in_settings, stored_presets
+from downaudible_windows.state import DEFAULT_CONVERSION, DEFAULT_DOWNLOAD, DEFAULTS
 
 try:
     import wx
@@ -21,8 +22,62 @@ except ModuleNotFoundError as error:
     MainFrame = None
 
 
+class PresetSettingsTests(unittest.TestCase):
+    def test_built_in_presets_keep_companions_and_select_audio_outputs(self):
+        current = {**DEFAULT_DOWNLOAD, "downloadAudio": False, "downloadPDF": True}
+        for name, format, chapters, original in (
+            ("M4B only", "m4b", "single", False),
+            ("Original + M4B", "m4b", "single", True),
+            ("MP3 by chapter", "mp3", "separate", False),
+        ):
+            with self.subTest(name=name):
+                options, conversion = built_in_settings(name, current)
+                self.assertTrue(options["downloadAudio"])
+                self.assertTrue(options["convert"])
+                self.assertTrue(options["downloadPDF"])
+                self.assertEqual(options["keepOriginal"], original)
+                self.assertEqual(conversion["format"], format)
+                self.assertEqual(conversion["chapter_mode"], chapters)
+        self.assertFalse(current["downloadAudio"])
+
+    def test_saved_presets_skip_invalid_encodings_and_reserved_names(self):
+        preset = {"download": DEFAULT_DOWNLOAD, "conversion": DEFAULT_CONVERSION}
+        settings = {"download_presets": {
+            "m4b only": preset,
+            "My Preset": preset,
+            "Invalid": {**preset, "conversion": {"format": "unknown"}},
+        }}
+        self.assertEqual(stored_presets(settings), {"My Preset": preset})
+        self.assertIsNone(available_name(" my preset ", stored_presets(settings)))
+
+
 @unittest.skipIf(MainFrame is None, "The application runtime includes wxPython and Markdown")
 class DownloadWorkflowTests(unittest.TestCase):
+    def test_download_as_passes_one_off_options_and_remembers_only_when_requested(self):
+        book = {"asin": "DEMO000001"}
+        frame = Mock(settings=deepcopy(DEFAULTS))
+        frame.downloadable_books.return_value = [book]
+        frame.queue.pending = False
+        dialog = MagicMock()
+        active = dialog.__enter__.return_value
+        active.ShowModal.return_value = wx.ID_OK
+        active.options = {**DEFAULT_DOWNLOAD, "convert": True, "keepOriginal": False,
+                          "destination": "External Archive", "folder_template": "{title}",
+                          "conversion": {**DEFAULT_CONVERSION, "format": "mp3", "chapter_mode": "separate"}}
+        original = deepcopy(frame.settings)
+        with patch("downaudible_windows.app.DownloadDialog", return_value=dialog):
+            active.remember.IsChecked.return_value = False
+            MainFrame.review_download(frame, [book])
+            frame.save_download_choices.assert_not_called()
+            frame.enqueue_books.assert_called_once_with(
+                [book], {**DEFAULT_DOWNLOAD, "convert": True, "keepOriginal": False, "restart": False},
+                batch_choices=active.options,
+            )
+            self.assertEqual(frame.settings, original)
+            active.remember.IsChecked.return_value = True
+            MainFrame.review_download(frame, [book])
+            frame.save_download_choices.assert_called_once_with(active.options)
+
     def test_download_missing_rechecks_before_selecting_books(self):
         frame = Mock(_closed=False)
         frame.queue.pending = False
@@ -66,7 +121,8 @@ class DownloadWorkflowTests(unittest.TestCase):
     def test_download_choices_persist_without_restart_flags_and_roll_back_on_error(self):
         frame = Mock(settings=deepcopy(DEFAULTS))
         options = {**DEFAULT_DOWNLOAD, "downloadAudio": False, "downloadChapters": True, "restart": True,
-                   "destination": "Selected Archive", "folder_template": "{author}/{title}"}
+                   "destination": "Selected Archive", "folder_template": "{author}/{title}",
+                   "conversion": {**DEFAULT_CONVERSION, "format": "m4a"}}
         self.assertTrue(MainFrame.save_download_choices(frame, options))
         frame.save_settings.assert_called_once()
         self.assertEqual(frame.settings["archive_root"], "Selected Archive")
@@ -74,6 +130,7 @@ class DownloadWorkflowTests(unittest.TestCase):
         self.assertFalse(frame.settings["download"]["downloadAudio"])
         self.assertTrue(frame.settings["download"]["downloadChapters"])
         self.assertNotIn("restart", frame.settings["download"])
+        self.assertEqual(frame.settings["conversion"]["format"], "m4a")
 
         frame.save_settings.side_effect = OSError("Unable to write settings")
         before = deepcopy(frame.settings)

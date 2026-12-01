@@ -23,11 +23,12 @@ from .audiobookshelf_views import ShelfUploadsDialog
 from .dialog_layout import constrain_window
 from .helpbook import build_help
 from .jobs import SECRET_SETTINGS, JobRunner, stable_id
-from .library import LibraryPanel
-from .library_catalog import book_identity, profile_id
+from .library import HIDDEN_TITLES, IGNORED_TITLES, LibraryPanel
+from .library_catalog import HIDDEN_BOOKS, IGNORED_BOOKS, SKIP_CONFIRMATIONS, book_has_rule, book_identity, profile_id
 from .media import MediaTools
 from .media_views import MediaViews
 from .notification_sounds import duration_ms
+from .portable_archive_views import ArchiveTools, archive_receipts
 from .queue import RETRYABLE, BatchQueue
 from .release import installed_release
 from .settings_views import SettingsDialog, SetupDialog, place_dialog
@@ -135,6 +136,7 @@ class MainFrame(wx.Frame):
         self.content_sizer.Add(self.workspace, 1, wx.EXPAND | wx.ALL, inset)
         self.library = LibraryPanel(self.workspace, self)
         self.media_views = MediaViews(self)
+        self.archive_tools = ArchiveTools(self)
         self.converter = self.media_views.panel(self.workspace)
         self.transfers = TransfersPanel(self.workspace, self)
         self.pages = [self.library, self.converter, self.transfers]
@@ -312,6 +314,11 @@ class MainFrame(wx.Frame):
         item(view, "Sort Library", self.library.show_sort)
         item(view, "Reverse Sort Order", self.library.reverse_sort)
         item(view, "Filter Library", self.library.show_filter)
+        self._title_filter_items = {
+            scope: item(view, f"Show {scope}", lambda scope=scope: self.library.toggle_title_filter(scope),
+                        checked=self.library.filters.get("visibility") == scope)
+            for scope in (HIDDEN_TITLES, IGNORED_TITLES)
+        }
         item(view, "Clear Filters", self.library.clear_filters)
         item(view, "Library Status…\tCtrl+Shift+S", self.library.show_library_status)
         view.AppendSeparator()
@@ -338,6 +345,7 @@ class MainFrame(wx.Frame):
         item(downloads, "Download Missing\tCtrl+Shift+D", self.request_missing_downloads)
         item(downloads, "Download Missing As…\tCtrl+Alt+Shift+D", lambda: self.request_missing_downloads(customizing=True))
         item(downloads, "Download Missing PDFs…", self.request_missing_pdfs)
+        item(downloads, "Download New Titles…", self.library.show_pending_backups)
         item(downloads, "Download Entire Library\tCtrl+Shift+L", lambda: self.confirm_bulk_download(
             self.library.books, "Download Entire Library"))
         item(downloads, "Download Entire Library As…\tCtrl+Alt+Shift+L", lambda: self.review_download(
@@ -352,6 +360,9 @@ class MainFrame(wx.Frame):
             menu, self.library.selected_books()))
         item(books, "Edit Book…\tCtrl+E", self.edit_selected)
         item(books, "Verify and Repair Archive…", self.media_views.verify)
+        item(books, "Export Archive Index…", self.archive_tools.export_index)
+        item(books, "Open Archive…", self.archive_tools.open_archive)
+        item(books, "Repair from Backup…", self.archive_tools.repair_from_backup)
         item(books, "Export Library…", self.library.export_books)
         exports = wx.Menu()
         for extension in (".json", ".csv", ".tsv", ".xlsx"):
@@ -407,6 +418,8 @@ class MainFrame(wx.Frame):
             return
         for key, entry in self._view_checks.items():
             entry.Check(self.settings[key])
+        for scope, entry in self._title_filter_items.items():
+            entry.Check(self.library.filters.get("visibility") == scope)
         self.refresh_transfer_menu()
         # wxMSW sends one open event per menu-bar navigation, including moves between menus.
         for submenu, populate in self._menu_populators.items():
@@ -504,12 +517,15 @@ class MainFrame(wx.Frame):
         self.show_workspace(1)
         self.converter.add_folder()
 
-    def downloadable_books(self, books):
+    def downloadable_books(self, books, *, audio=None):
         books = list(books)
         active = self.settings.get("audible_account")
+        if audio is None:
+            audio = self.settings.get("download", {}).get("downloadAudio", True)
         owners = {profile_id(book, active) for book in books}
         signed_in = {owner for owner in owners if self.library.is_signed_in(owner)}
-        return [book for book in books if profile_id(book, active) in signed_in and (
+        return [book for book in books if profile_id(book, active) in signed_in
+                and not (audio and book_has_rule(self.settings, IGNORED_BOOKS, book)) and (
             book.get("isDownloadable", True) or self.matched_files(book) or self.settings["existing_files"] == "reuse"
             and any(copy.original and copy.is_complete() for copy in self.archived_audio_copies(book)))]
 
@@ -582,12 +598,12 @@ class MainFrame(wx.Frame):
                 self.enqueue_books(books, {**DEFAULT_DOWNLOAD, "downloadAudio": False, "downloadPDF": True}, pdf_backfill=True)
 
     def confirm_bulk_download(self, books, title, *, ensure_audio=False):
-        eligible = self.downloadable_books(books)
+        if self.queue.pending:
+            self.review_add(books)
+            return
+        eligible = self.downloadable_books(books, audio=True if ensure_audio else None)
         if not eligible:
             self.set_status("No downloadable books are available for this action.")
-            return
-        if self.queue.pending:
-            self.review_add(eligible)
             return
         if not ensure_audio and not any(self.settings["download"][key] for key in CHECKED_DOWNLOAD_OUTPUTS):
             self.enqueue_books(eligible)
@@ -605,7 +621,7 @@ class MainFrame(wx.Frame):
             self.enqueue_books(books)
 
     def review_download(self, books, *, restart=False, ensure_audio=False):
-        eligible = self.downloadable_books(books)
+        eligible = self.downloadable_books(books, audio=ensure_audio or restart)
         if restart:
             eligible = [book for book in eligible if self.has_incomplete_download(book)]
         if not eligible:
@@ -621,14 +637,19 @@ class MainFrame(wx.Frame):
         if restart:
             options["restart"] = True
         with DownloadDialog(self, eligible, options, "Restart Incomplete Downloads" if restart else "Download As") as dialog:
-            if dialog.ShowModal() == wx.ID_OK and self.save_download_choices(dialog.options):
-                self.enqueue_books(eligible, {"restart": restart})
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            if dialog.remember.IsChecked() and not self.save_download_choices(dialog.options):
+                return
+            options = {key: dialog.options[key] for key in DEFAULT_DOWNLOAD}
+            self.enqueue_books(eligible, {**options, "restart": restart}, batch_choices=dialog.options)
 
     def save_download_choices(self, options):
-        setting_keys = ("archive_root", "folder_template", "download")
+        setting_keys = ("archive_root", "folder_template", "download", "conversion")
         previous = {key: self.settings[key] for key in setting_keys}
         self.settings.update(archive_root=options["destination"], folder_template=options["folder_template"],
-                             download={**self.settings["download"], **{key: options[key] for key in DEFAULT_DOWNLOAD}})
+                             download={**self.settings["download"], **{key: options[key] for key in DEFAULT_DOWNLOAD}},
+                             conversion=deepcopy(options.get("conversion", self.settings["conversion"])))
         try:
             self.save_settings()
         except OSError as error:
@@ -646,9 +667,12 @@ class MainFrame(wx.Frame):
         state = state or self.queue.download_addition_state(self.library.active_account_id)
         if state is None:
             return []
+        audio = self.queue.download_addition_audio(state[0])
+        if audio is None:
+            return []
         _, existing = state
         loaded = {book["asin"] for book in self.library.books}
-        unique = {book["asin"]: book for book in self.downloadable_books(books)}
+        unique = {book["asin"]: book for book in self.downloadable_books(books, audio=audio)}
         return [book for asin, book in unique.items() if asin in loaded and asin not in existing]
 
     def review_add(self, books):
@@ -672,7 +696,8 @@ class MainFrame(wx.Frame):
                     return
                 self.enqueue_books(eligible, expected_batch=state[0])
 
-    def enqueue_books(self, books, options=None, *, reveal=True, expected_batch=None, pdf_backfill=False, upgrade=False):
+    def enqueue_books(self, books, options=None, *, reveal=True, expected_batch=None, pdf_backfill=False, upgrade=False,
+                      batch_choices=None):
         defaults = self.settings["download"]
         if options and options.get("repair"):
             defaults = {**DEFAULT_DOWNLOAD, "convert": defaults["convert"], "keepOriginal": defaults["keepOriginal"]}
@@ -688,7 +713,12 @@ class MainFrame(wx.Frame):
         if pdf_backfill:
             eligible = [book for book in books if book.get("hasPDF") and self.library.is_signed_in(profile_id(book, account))]
         else:
-            eligible = [book for book in self.downloadable_books(books) if not upgrade or book.get("isDownloadable") is True]
+            audio = self.queue.download_addition_audio(expected_batch) if expected_batch else options["downloadAudio"]
+            if expected_batch is not None and audio is None:
+                self.error("The running batch changed or finished. Review the titles and try again.")
+                return
+            eligible = [book for book in self.downloadable_books(books, audio=audio)
+                        if not upgrade or book.get("isDownloadable") is True]
         unique = {book_identity(book, account): book for book in eligible}
         use_matches = not (restart or upgrade or options.get("repair"))
         jobs = [{
@@ -698,6 +728,9 @@ class MainFrame(wx.Frame):
         } for (owner, _asin), book in unique.items()]
         if jobs:
             settings = self.queue_settings()
+            if batch_choices is not None:
+                settings.update(archive_root=batch_choices["destination"], folder_template=batch_choices["folder_template"],
+                                conversion=deepcopy(batch_choices["conversion"]))
             if upgrade:
                 settings.update(existing_files="new", api={**settings["api"], "quality": upgrade["quality"],
                                                            "format": upgrade.get("format", "preferAAX")},
@@ -716,7 +749,7 @@ class MainFrame(wx.Frame):
 
     def queue_settings(self):
         excluded = {"matches", "match_folders", "automatic_matches", "audible_accounts", "audible_account", "library_sort",
-                    "library_tags", "saved_library_views"}
+                    "library_tags", "saved_library_views", "download_presets", HIDDEN_BOOKS, IGNORED_BOOKS, SKIP_CONFIRMATIONS}
         return {key: value for key, value in self.settings.items() if key not in excluded}
 
     def enqueue_conversion(self, paths, options=None):
@@ -863,9 +896,8 @@ class MainFrame(wx.Frame):
     def _load_receipts(self):
         receipts = {}
         saved_pdfs = {}
-        for entry in (self.data_dir / "Receipts").glob("*.json"):
+        for value in archive_receipts(self.data_dir):
             try:
-                value = read_json(entry) or {}
                 root, account, asin = (value.get(key) for key in ("root", "account_id", "asin"))
                 if not root or not account or not asin:
                     continue
@@ -1046,6 +1078,8 @@ class MainFrame(wx.Frame):
         if summary != getattr(self, "_last_queue_summary", None):
             self._last_queue_summary = summary
             self._load_receipts()
+            if state["current"] is not None:
+                self.library.clear_finished_backups(state["current"])
             self.library.render()
         if self.queue.persistence_error:
             self.set_status("The transfer queue could not be saved.")

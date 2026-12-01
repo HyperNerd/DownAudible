@@ -120,6 +120,17 @@ struct LibraryFilterItems: View {
         }
         .appHelp("Show books with a particular download status.")
 
+        Menu("Visibility") {
+            Picker("Visibility", selection: actions.filters.visibility) {
+                Text("Visible Titles").tag(nil as LibraryFilters.Visibility?)
+                ForEach(LibraryFilters.Visibility.allCases) { value in
+                    Text(value.rawValue).tag(Optional(value))
+                }
+            }
+            .pickerStyle(.inline)
+        }
+        .appHelp("Show visible, hidden, or ignored titles, or the entire library.")
+
         Menu("Access") {
             Picker("Access", selection: actions.filters.access) {
                 Text("Any Access").tag(nil as LibraryFilters.Access?)

@@ -2,7 +2,7 @@
 
 ## Convert a download
 
-In the download sheet, turn on **Convert to M4B** or the checkbox for your chosen format. To choose the format, open **Settings > Conversion > Output format**. **Keep the original after conversion** keeps the Audible files alongside the converted output. Turn it off if you only want the converted copy. If a chapter or tag is missing from the source, DownAudible uses the information Audible supplies when available.
+In the download sheet, turn on **Convert to M4B** or the checkbox for your chosen format. Use **Output format** and **Chapters** to choose the output for this batch. To set your usual output, use **Settings > Conversion > Output format** or select **Use as download defaults** in the download sheet. **Keep the original after conversion** keeps the Audible files alongside the converted output. Turn it off if you only want the converted copy. If a chapter or tag is missing from the source, DownAudible uses the information Audible supplies when available.
 
 ![Download sheet with Convert to M4B and Keep the original after conversion selected.](images/download-conversion.png)
 

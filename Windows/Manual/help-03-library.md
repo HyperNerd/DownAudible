@@ -10,7 +10,11 @@ DownAudible keeps the last successful library refresh for each signed-in account
 
 Choose **Audiobooks > Refresh All Accounts** to refresh every signed-in profile. Choose **Audiobooks > Library Changes…** to see added and no-longer-listed titles since the last successful refresh with the same request settings. In **Settings > Library**, turn on **Refresh signed-in accounts in the background** to check every 30 minutes while DownAudible is open.
 
-![Library Changes report with a refresh time, one added title, and one title no longer listed.](images/library-changes.png)
+![Library Changes report with one added title, one title no longer listed, and Download New Titles.](images/library-changes.png)
+
+Choose **Download New Titles…** from this report or **Audiobooks > Download**. The first successful refresh establishes the starting list. Later comparable refreshes add newly listed titles to the pending list, which keeps them until DownAudible finds a complete saved or matched copy or you choose **Dismiss Selected**. Review the selected titles and choose **Download Selected** to back up their audio. The preview selects titles ready to download. Ignored, unavailable, and already queued titles are marked with their status.
+
+![Download New Titles shows sample pending books with their account and download status.](images/library-pending-backups.png)
 
 ![Signed-out Library showing the Sign In and Import Account buttons.](images/library-signed-out.png)
 
@@ -22,7 +26,7 @@ Select **Sort Library** and choose a field and direction. You can also select a 
 
 Drag a column header to move that column. DownAudible remembers the column order across accounts and app launches.
 
-Select **Filter Library** to filter by title, author, series, narrator, genre, language, release year, tag, access, listening progress, or download status. Use **Access** to show **Audible Plus**, **Indefinite Access**, **Other Titles**, or **Unknown**. Use **Listening Progress** to show **Not Started**, **In Progress**, **Finished**, or **Unknown**. Enter a year from 1 through 9999 for **Release Year**. Several filters can apply at once, and the Library lists them above the table. Choose **Clear Filters** to show all results that match the search.
+Select **Filter Library** to filter by title, author, series, narrator, genre, language, release year, tag, access, listening progress, download status, or visibility. Use **Access** to show **Audible Plus**, **Indefinite Access**, **Other Titles**, or **Unknown**. Use **Listening Progress** to show **Not Started**, **In Progress**, **Finished**, or **Unknown**. Enter a year from 1 through 9999 for **Release Year**. Several filters can apply at once, and the Library lists them above the table. Choose **Clear Filters** to return to visible titles that match the search.
 
 ![The Filter by Author dialog shows suggested authors for the text entered.](images/library-filter.png)
 
@@ -34,9 +38,31 @@ In **Audiobooks > Saved Views**, choose **Save Current View…** and name a reus
 
 ![Find in Library narrowed to a single sample title.](images/library-search.png)
 
+## Hide titles or ignore their downloads
+
+Select one or more books and open their context menu or **Audiobooks > Selected Books**.
+
+Choose **Hide Book** to remove a book from the normal list and search results. When the action applies to several books, the menu shows the count, such as **Hide 3 Books**. Hidden books stay eligible for a whole-library or missing-audio batch. Choose **Filter Library > Visibility > Hidden Titles** or **View > Show Hidden Titles** to see hidden books. Select the books, then choose **Unhide** above the table, in the context menu, or under **Audiobooks > Selected Books**.
+
+![Hidden Titles filter showing two selected books and the Unhide button above the table.](images/library-hidden-filter.png)
+
+Check **Ignore Downloads** to skip a book when starting new audio downloads. For several books the command shows a count, such as **Ignore 3 Books**. The menu item is checked when all selected books are ignored, and the **Download Status** column shows **Ignored** for each one. Clear the check mark to include the books again. You can also choose **Filter Library > Visibility > Ignored Titles** or **View > Show Ignored Titles**, select books and click **Include** above the table.
+
+![Book context menu showing a check mark next to Ignore Downloads.](images/library-ignored-menu.png)
+
+![Ignored Titles filter showing Ignored in the Download Status column and the Include button above the table.](images/library-ignored-filter.png)
+
+Hiding and ignoring apply independently to each book and account. The **Ignored Titles** filter includes books that are also hidden. You can still download companion files and keep existing audio and queued transfers.
+
+DownAudible asks before hiding books or ignoring their downloads. The confirmation names a single book or shows how many books the change applies to. Select **Don't ask again** in either confirmation to skip that prompt in the future. Choose **File > Settings… > General > Reset Confirmations** to restore both prompts.
+
+![Hide Book confirmation naming a sample book, with Don't ask again, Hide Book, and Cancel.](images/library-title-confirmation.png)
+
+![Ignore 3 Books confirmation asking whether to skip audio downloads for three books.](images/library-ignore-confirmation.png)
+
 ## Check library status
 
-The bottom of the Library shows how many titles are visible, selected, and eligible for **Download Missing**. Choose **View > Library Status…** or select **Library Status…** from **Library Actions**. Choose **To Download**, **Downloaded**, **Matched**, or **Unavailable** to see the titles in that group. The table shows the state of your saved audio, whether Audible offers a download, and any transfer in progress. Select a heading to sort the report. When saved files are missing, the status names the files. **Show Status Bar** in the **View** menu controls the Library counts.
+The bottom of the Library shows how many titles are visible, selected, and eligible for **Download Missing**. Choose **View > Library Status…** or select **Library Status…** from **Library Actions**. Choose **To Download**, **Downloaded**, **Matched**, **Unavailable**, or **Ignored** to see the titles in that group. The table shows the state of your saved audio, whether Audible offers a download, and any transfer in progress. Select a heading to sort the report. When saved files are missing, the status names the files. **Show Status Bar** in the **View** menu controls the Library counts.
 
 ![Library Status window showing category counts, local audio, Audible download availability, and transfer status.](images/library-status.png)
 

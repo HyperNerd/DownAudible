@@ -29,34 +29,47 @@ struct LibraryCatalogStatusView: View {
 
 struct LibraryChangesView: View {
     @Environment(\.dismiss) private var dismiss
-    let snapshot: LibraryCatalog?
+    @State private var showingPendingDownloads = false
+    let model: WorkspaceModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Library Changes").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            let snapshot = model.currentCatalog
             if let snapshot {
                 Text("Last refreshed \(snapshot.refreshed.formatted(date: .abbreviated, time: .shortened))")
                     .foregroundStyle(.secondary)
             }
-            if let changes = snapshot?.changes, !changes.isEmpty {
+            let added = model.filterVisibleLibraryBooks(snapshot?.changes?.added ?? [])
+            let removed = model.filterVisibleLibraryBooks(snapshot?.changes?.removed ?? [])
+            let updated = model.filterVisibleLibraryBooks(snapshot?.changes?.updated ?? [])
+            if !added.isEmpty || !removed.isEmpty || !updated.isEmpty {
                 List {
-                    section("Added", books: changes.added)
-                    section("Removed", books: changes.removed)
-                    section("Updated", books: changes.updated)
+                    section("Added", books: added)
+                    section("Removed", books: removed)
+                    section("Updated", books: updated)
                 }
             } else {
                 ContentUnavailableView(
-                    snapshot?.changes == nil ? "No Earlier Refresh to Compare" : "No Library Changes",
+                    snapshot?.changes == nil ? "No Earlier Refresh to Compare" : "No Visible Library Changes",
                     systemImage: "books.vertical"
                 )
             }
             HStack {
+                Button("Download New Titles…") { showingPendingDownloads = true }
+                    .disabled(!model.hasPendingDownloads)
+                    .appHelp("Review newly added titles that are waiting for backup.")
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
         .padding(24)
         .frame(width: 520, height: 360)
+        .sheet(isPresented: $showingPendingDownloads) {
+            if let account = model.activeAccountID {
+                LibraryPendingDownloadsView(model: model, account: account, onDownload: { dismiss() })
+            }
+        }
     }
 
     @ViewBuilder
@@ -88,7 +101,9 @@ struct AllAccountsLibraryView: View {
     private var rows: [Row] {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return model.signedInCatalogAccounts.flatMap { account in
-            (model.catalogSnapshots[account.id]?.books ?? []).map { Row(account: account, book: $0) }
+            (model.catalogSnapshots[account.id]?.books ?? [])
+                .filter { !model.hasTitleRule(.hidden, for: $0.id, account: account.id) }
+                .map { Row(account: account, book: $0) }
         }
         .filter { row in
             search.isEmpty || [row.book.title, row.author, row.book.asin, row.profile].contains {

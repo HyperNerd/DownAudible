@@ -21,12 +21,13 @@ struct LibraryContextCommands: View {
 
     var body: some View {
         if let actions {
+            let selection = actions.visibleBooks.filter { model.selectedBooks.contains($0.id) }
             Button("Find in Library", action: actions.find)
                 .keyboardShortcut("f")
                 .disabled(!model.signedIn)
                 .appHelp("Focus the search field for finding books in this library.")
             Button("Library Changes…", action: actions.showChanges)
-                .disabled(model.currentCatalog == nil)
+                .disabled(model.currentCatalog == nil && !model.hasPendingDownloads)
             Button("Refresh All Accounts") { Task { await model.refreshAllAccounts() } }
                 .disabled(!model.canSwitchAccounts)
 
@@ -37,9 +38,9 @@ struct LibraryContextCommands: View {
             .appHelp("Find existing audiobook files and match them to your library.")
 
             Menu("Selected Books") {
-                LibraryBookActions(model: model, books: model.selectedAudiobooks, inMenuBar: true, editTags: actions.editTags)
+                LibraryBookActions(model: model, books: selection, inMenuBar: true, editTags: actions.editTags)
             }
-            .disabled(model.selectedBooks.isEmpty)
+            .disabled(selection.isEmpty)
             .appHelp("Show actions for the currently selected audiobooks.")
 
             Menu("Audible Accounts") {
@@ -142,6 +143,7 @@ struct LibraryBookActions: View {
     let books: [AudibleBook]
     var inMenuBar = false
     var editTags: (([AudibleBook]) -> Void)?
+    var showsTitleRules = true
 
     var body: some View {
         if books.count == 1, let book = books.first {
@@ -160,10 +162,20 @@ struct LibraryBookActions: View {
             Button("Upload to Audiobookshelf…") { Task { await model.queueShelfBooks(books) } }
                 .appHelp("Send saved playable audio for the selected titles to your Audiobookshelf server.")
         }
+        if !books.isEmpty {
+            Button("Copy to Portable Player…") {
+                if let destination = Panels.openFolder() {
+                    model.portableArchiveRequest = .init(action: .player(books, destination))
+                }
+            }
+            .disabled(model.isTransferring)
+            .appHelp("Preview copies of complete playable audiobooks for a USB drive or SD card.")
+        }
         if let editTags, !books.isEmpty {
             Button("Tags…", systemImage: "tag") { editTags(books) }
                 .appHelp("Add or remove personal tags for the selected books.")
         }
+        if showsTitleRules { LibraryTitleRuleActions(model: model, books: books) }
         if !books.isEmpty {
             Button("Export Selected to Goodreads…") { model.goodreadsExport = GoodreadsExport(books) }
                 .appHelp("Review the selected titles and save a CSV for Goodreads.")
@@ -251,5 +263,37 @@ struct LibraryBookActions: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+private struct LibraryTitleRuleActions: View {
+    let model: WorkspaceModel
+    let books: [AudibleBook]
+
+    var body: some View {
+        let hidden = books.filter { model.hasTitleRule(.hidden, for: $0.id) }
+        let visible = books.filter { !model.hasTitleRule(.hidden, for: $0.id) }
+        if !visible.isEmpty {
+            Button(LibraryTitlePreferences.Rule.hidden.enableLabel(for: visible.count), systemImage: "eye.slash") {
+                model.setTitleRule(.hidden, for: visible, enabled: true)
+            }
+            .appHelp("Hide these titles from the ordinary library view.")
+        }
+        if !hidden.isEmpty {
+            Button(LibraryTitlePreferences.Rule.hidden.undoLabel(for: hidden.count), systemImage: "eye") {
+                model.setTitleRule(.hidden, for: hidden, enabled: false)
+            }
+            .appHelp("Show these titles in the ordinary library view again.")
+        }
+        if !books.isEmpty {
+            let included = books.count { !model.hasTitleRule(.ignored, for: $0.id) }
+            let count = included == 0 ? books.count : included
+            let label = LibraryTitlePreferences.Rule.ignored.enableLabel(for: count, multipleSelection: books.count > 1)
+            Toggle(label, isOn: Binding(
+                get: { books.allSatisfy { model.hasTitleRule(.ignored, for: $0.id) } },
+                set: { model.setTitleRule(.ignored, for: books, enabled: $0) }
+            ))
+            .appHelp("Skip these titles for new audio downloads. Untick to include them again.")
+        }
     }
 }

@@ -6,7 +6,9 @@ Choose **File > Settings…** or press **Ctrl+Comma**. **Help > Set Up DownAudib
 
 **Check for updates automatically** checks for newer Windows releases. **Install updates automatically** downloads a verified update and installs it when you exit with the transfer queue idle. Installation through the app requires an installed copy configured with a trusted Windows publisher. **Check for Updates…** runs the check immediately. **Show Tooltips** displays short descriptions when you point to supported controls.
 
-![General settings showing update options and the Show Tooltips checkbox.](images/settings-general.png)
+Choose **Reset Confirmations** to ask again before hiding books or ignoring their downloads. This takes effect immediately.
+
+![General settings showing update options, Show Tooltips, and Reset Confirmations.](images/settings-general.png)
 
 ## Accounts
 

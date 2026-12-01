@@ -74,7 +74,7 @@ struct LibraryView: View {
                 LibraryTagsSheet(model: model, account: account, books: books)
             }
         }
-        .sheet(isPresented: $showingCatalogChanges) { LibraryChangesView(snapshot: model.currentCatalog) }
+        .sheet(isPresented: $showingCatalogChanges) { LibraryChangesView(model: model) }
         .sheet(isPresented: $showingAllAccounts) { AllAccountsLibraryView(model: model) }
         .toolbar {
             if model.signedIn {
@@ -117,8 +117,9 @@ struct LibraryView: View {
                             .disabled(model.isScanning || model.isRefreshing || model.isCheckingFiles)
                             .appHelp("Check that audio files in the archive and matched folder are still present.")
                         ArchiveVerificationButton(model: model)
+                        PortableArchiveCommands(model: model)
                         Button("Library Changes…") { showingCatalogChanges = true }
-                            .disabled(model.currentCatalog == nil)
+                            .disabled(model.currentCatalog == nil && !model.hasPendingDownloads)
                         Button("Refresh All Accounts") { Task { await model.refreshAllAccounts() } }
                             .disabled(!model.canSwitchAccounts)
                         LibraryVisibleExportMenu(model: model, books: visibleBooks)
@@ -127,7 +128,7 @@ struct LibraryView: View {
                         let selection = model.selectedAudiobooks
                         if !selection.isEmpty {
                             Divider()
-                            LibraryBookActions(model: model, books: selection, editTags: editTags)
+                            LibraryBookActions(model: model, books: selection, editTags: editTags, showsTitleRules: false)
                         }
                         if model.activeAudibleClient != nil {
                             Divider()
@@ -249,7 +250,7 @@ struct LibraryView: View {
                 Divider()
             }
             if !filters.isEmpty {
-                activeFilters
+                activeFilters(rows: rows)
                 Divider()
             }
             Table(
@@ -257,8 +258,7 @@ struct LibraryView: View {
                 columnCustomization: $columnCustomization
             ) {
                 TableColumn("Title", value: \.title, comparator: .localizedStandard) { row in
-                    Text(row.title)
-                        .appHelp(row.title)
+                    titleCell(row)
                 }
                 .width(min: 128, ideal: 280)
                 .customizationID("title")
@@ -288,6 +288,17 @@ struct LibraryView: View {
                 .width(min: 124, ideal: 144, max: 180)
                 .customizationID("downloadStatus")
                 .disabledCustomizationBehavior(.visibility)
+                if let rule = filters.visibility?.rule {
+                    TableColumn("Action") { row in
+                        Button(rule.undoLabel) { model.setTitleRule(rule, for: [row.book], enabled: false) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .accessibilityLabel("\(rule.undoLabel) \(row.title)")
+                    }
+                    .width(80)
+                    .customizationID("titleVisibilityAction")
+                    .disabledCustomizationBehavior(.visibility)
+                }
             }
             .contextMenu(forSelectionType: AudibleBook.ID.self) { ids in
                 let books = rows.filter { ids.contains($0.id) }.map(\.book)
@@ -298,7 +309,9 @@ struct LibraryView: View {
                             .appHelp("Add these audiobooks using the running batch’s destination and options.")
                     } else {
                         Button("Download") { model.requestSelectedDownloads(books) }
-                            .disabled(!model.canRequestDownloads)
+                            .disabled(!model.canRequestDownloads || model.eligibleDownloads(
+                                books, includesAudio: model.downloadOptions.downloadAudio
+                            ).isEmpty)
                             .appHelp("Download these audiobooks using the saved settings.")
                         Button("Download As…") { model.requestDownloads(books, customizing: true) }
                             .disabled(!model.canRequestDownloads)
@@ -323,7 +336,19 @@ struct LibraryView: View {
         }
     }
 
-    private var activeFilters: some View {
+    @ViewBuilder
+    private func titleCell(_ row: LibraryRow) -> some View {
+        if model.hasTitleRule(.hidden, for: row.id) {
+            Label(row.title, systemImage: "eye.slash")
+                .accessibilityLabel(row.title)
+                .accessibilityValue("Hidden from Library")
+                .appHelp("Hidden from Library")
+        } else {
+            Text(row.title).appHelp(row.title)
+        }
+    }
+
+    private func activeFilters(rows: [LibraryRow]) -> some View {
         let summary = filters.summary.formatted(.list(type: .and))
         return HStack(spacing: 8) {
             Label(summary, systemImage: "line.3.horizontal.decrease.circle.fill")
@@ -331,6 +356,11 @@ struct LibraryView: View {
                 .appHelp(summary)
                 .accessibilityLabel("Active filters. \(summary)")
             Spacer(minLength: 8)
+            if let rule = filters.visibility?.rule {
+                let selection = rows.filter { model.selectedBooks.contains($0.id) }.map(\.book)
+                Button("\(rule.undoLabel) Selected") { model.setTitleRule(rule, for: selection, enabled: false) }
+                    .disabled(selection.isEmpty)
+            }
             Button("Clear Filters") { filters = LibraryFilters() }
                 .appHelp("Show all books that match the search text.")
         }
@@ -356,6 +386,14 @@ struct LibraryView: View {
             }
         } else if model.books.isEmpty {
             ContentUnavailableView("No Audiobooks", systemImage: "books.vertical", description: Text("Your library is empty."))
+        } else if model.visibleLibraryBooks.isEmpty && filters.visibility == nil {
+            ContentUnavailableView {
+                Label("No Visible Audiobooks", systemImage: "eye.slash")
+            } description: {
+                Text("All titles in this library are hidden.")
+            } actions: {
+                Button("Show Hidden Titles") { filters.visibility = .hidden }
+            }
         } else if !filters.isEmpty {
             ContentUnavailableView("No Matching Audiobooks", systemImage: "line.3.horizontal.decrease.circle", description: Text("Change the filters or search to show more books."))
         } else {
@@ -396,15 +434,17 @@ struct LibraryView: View {
                     .appHelp("DownAudible is updating library or file information.")
                 Text(activity)
             } else {
-                if visibleCount == model.books.count {
+                let total = libraryBooksForVisibility.count
+                if visibleCount == total {
                     Text(visibleCount == 1 ? "1 audiobook" : "\(visibleCount.formatted()) audiobooks")
                 } else {
-                    Text("\(visibleCount.formatted()) of \(model.books.count.formatted()) audiobooks")
+                    Text("\(visibleCount.formatted()) of \(total.formatted()) audiobooks")
                 }
                 Text("·").accessibilityHidden(true)
                 Text("\(model.selectedBooks.count.formatted()) selected")
                 Text("·").accessibilityHidden(true)
-                Text("\(model.missingBooks.count.formatted()) to download")
+                let displayedIDs = Set(libraryBooksForVisibility.map(\.id))
+                Text("\(model.missingBooks.count { displayedIDs.contains($0.id) }.formatted()) to download")
             }
         }
     }
@@ -430,15 +470,23 @@ struct LibraryView: View {
     private var visibleRows: [LibraryRow] {
         let rows = filters.rows(
             in: model.books, search: search, statusFor: model.downloadStatus, missingFiles: model.missingOutputFiles,
-            tagsFor: tags
+            tagsFor: tags, hasTitleRule: hasTitleRule
         )
         return sort.field.sorted(rows, direction: sort.direction)
+    }
+
+    private var libraryBooksForVisibility: [AudibleBook] {
+        model.books.filter { filters.includesTitle($0, hasTitleRule: hasTitleRule) }
+    }
+
+    private func hasTitleRule(_ rule: LibraryTitlePreferences.Rule, _ book: AudibleBook) -> Bool {
+        model.hasTitleRule(rule, for: book.id)
     }
 
     private func suggestions(for field: LibraryFilters.Field) -> LibraryFilterSuggestions? {
         guard showsFilterSuggestions else { return nil }
         let rows = filters.rows(in: model.books, search: search, excluding: field,
-                                statusFor: model.downloadStatus, tagsFor: tags)
+                                statusFor: model.downloadStatus, tagsFor: tags, hasTitleRule: hasTitleRule)
         return LibraryFilterSuggestions(field: field, books: rows.map(\.book))
     }
 
@@ -458,8 +506,10 @@ struct DownloadOptionsView: View {
     let request: DownloadRequest
 
     @State private var options: DownloadOptions
+    @State private var conversion: ConversionPreferences
     @State private var directory: URL
     @State private var template: String
+    @State private var rememberOptions = false
 
     init(model: WorkspaceModel, request: DownloadRequest) {
         self.model = model
@@ -467,6 +517,7 @@ struct DownloadOptionsView: View {
         var options = model.downloadOptions
         if request.requestsAudio { options.downloadAudio = true }
         _options = State(initialValue: options)
+        _conversion = State(initialValue: model.conversionPreferences)
         _directory = State(initialValue: model.outputDirectory)
         _template = State(initialValue: model.folderTemplate)
     }
@@ -479,20 +530,32 @@ struct DownloadOptionsView: View {
             }
             Divider()
             HStack {
+                Toggle("Use as download defaults", isOn: $rememberOptions)
+                    .toggleStyle(.checkbox)
+                    .appHelp("Save these options and destination for future downloads.")
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .appHelp("Close this sheet without starting the batch.")
                 Button(request.restartsIncomplete ? "Restart" : "Download", action: startDownload)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!layout.isValid || !options.hasSelection || !model.canStartDownloads)
+                    .disabled(!canDownload)
                     .appHelp("Start this batch using the displayed options.")
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
         }
         .frame(width: 560)
-        .frame(minHeight: 280, maxHeight: 570)
+        .frame(minHeight: 280, maxHeight: 640)
+    }
+
+    private var canDownload: Bool {
+        layout.isValid && options.hasSelection && !eligibleBooks.isEmpty && model.canStartDownloads
+            && (!options.makesConversion || !conversion.hasIncompatibleBitrate)
+    }
+
+    private var eligibleBooks: [AudibleBook] {
+        model.eligibleDownloads(request.books, includesAudio: options.downloadAudio)
     }
 
     private var form: some View {
@@ -512,21 +575,36 @@ struct DownloadOptionsView: View {
                     .accessibilityAddTraits(.isHeader)
             }
 
+            DownloadPresetControls(model: model, options: $options, conversion: $conversion,
+                                   requiresAudio: request.restartsIncomplete)
+
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Download audio", isOn: $options.downloadAudio)
                     .disabled(request.restartsIncomplete)
                     .appHelp("Include audiobook audio in this batch.")
-                Toggle("Convert to \(model.conversionPreferences.format.displayName)", isOn: $options.convert)
+                Toggle("Convert to \(conversion.format.displayName)", isOn: $options.convert)
                     .disabled(!options.downloadAudio)
-                    .appHelp("Convert downloaded audio using the output format in Conversion settings.")
+                    .appHelp("Convert downloaded audio using the output format below.")
                 if options.downloadAudio && options.convert {
                     Toggle("Keep the original after conversion", isOn: $options.keepOriginal)
                         .padding(.leading, 20)
                         .appHelp("Keep the original audio alongside the converted files.")
-                    Text(model.conversionPreferences.chapterMode.displayName)
-                        .foregroundStyle(.secondary)
-                        .font(.callout)
-                        .padding(.leading, 20)
+                    Picker("Output format", selection: $conversion.format) {
+                        ForEach(ConversionFormat.allCases) { format in
+                            Text(format.displayName).tag(format)
+                        }
+                    }
+                    .padding(.leading, 20)
+                    Picker("Chapters", selection: $conversion.chapterMode) {
+                        ForEach(ConversionChapterMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .padding(.leading, 20)
+                    if conversion.hasIncompatibleBitrate {
+                        Text("Choose a compatible bitrate and sample rate in Conversion settings.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Toggle("Download companion PDFs when available", isOn: $options.downloadPDF)
                     .appHelp("Save any companion PDFs Audible offers for these books.")
@@ -539,9 +617,15 @@ struct DownloadOptionsView: View {
             }
             .toggleStyle(.checkbox)
 
-            Text("Choose the output format in Conversion settings. Starting this batch saves these options for future downloads.")
+            Text("These options apply to this batch. Use as download defaults saves them for future downloads.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            if eligibleBooks.count < request.books.count {
+                let count = request.books.count - eligibleBooks.count
+                Text(count == 1 ? "One ignored title will be skipped." : "\(count.formatted()) ignored titles will be skipped.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
 
             Divider()
 
@@ -562,7 +646,7 @@ struct DownloadOptionsView: View {
                 if !layout.isValid {
                     Label("Check the folder and filename templates in Settings.", systemImage: "exclamationmark.circle")
                         .foregroundStyle(.secondary)
-                } else if let book = request.books.first {
+                } else if let book = eligibleBooks.first {
                     destinationPreview(for: book)
                 }
             }
@@ -593,8 +677,8 @@ struct DownloadOptionsView: View {
                 }
             }
             if options.makesConversion, let path = previewPath(
-                for: book, format: model.conversionPreferences.format.fileExtension,
-                separateChapter: model.conversionPreferences.chapterMode == .separate
+                for: book, format: conversion.format.fileExtension,
+                separateChapter: conversion.chapterMode == .separate
             ) {
                 Text(path).appHelp(path)
             }
@@ -622,11 +706,9 @@ struct DownloadOptionsView: View {
     }
 
     private func startDownload() {
-        guard layout.isValid, options.hasSelection, model.canStartDownloads else { return }
-        model.outputDirectory = directory
-        model.folderTemplate = template
-        model.downloadOptions = options
+        guard canDownload else { return }
+        model.startDownloads(for: eligibleBooks, options: options, restartsIncomplete: request.restartsIncomplete,
+                             conversion: conversion, archiveLayout: layout, rememberOptions: rememberOptions)
         dismiss()
-        model.startDownloads(for: request.books, options: options, restartsIncomplete: request.restartsIncomplete)
     }
 }

@@ -2,15 +2,16 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import MethodType, SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from downaudible_windows.archive import verify_archive
+from downaudible_windows.library_catalog import Catalogue, HIDDEN_BOOKS, IGNORED_BOOKS, SKIP_CONFIRMATIONS
 from downaudible_windows.state import write_json
 
 try:
     from downaudible_windows.app import MainFrame
     from downaudible_windows.audible import AudibleError
-    from downaudible_windows.library import LibraryPanel
+    from downaudible_windows.library import HIDDEN_TITLES, IGNORED_TITLES, LibraryPanel
     from downaudible_windows.media_views import BookEditor
 except ModuleNotFoundError as error:
     if error.name not in {"wx", "markdown"}:
@@ -33,6 +34,102 @@ class ArchiveVerificationTests(unittest.TestCase):
 
 @unittest.skipIf(MainFrame is None, "Requires the Windows application runtime or wxPython")
 class LibraryRecoveryTests(unittest.TestCase):
+    def test_title_rules_apply_independently_and_only_to_the_selected_account(self):
+        settings = {"audible_account": "one", "download": {"downloadAudio": True}}
+        frame = SimpleNamespace(settings=settings, save_settings=Mock(), set_status=Mock())
+        one = {"_account_id": "one", "asin": "SAME", "title": "First"}
+        two = {"_account_id": "two", "asin": "SAME", "title": "Second"}
+        panel = SimpleNamespace(frame=frame, accounts=[{"id": "one"}, {"id": "two"}], active_account_id="one",
+                                books=[one, two], filters={}, render=Mock(), is_signed_in=lambda _owner: True)
+        panel.save_organisation = MethodType(LibraryPanel.save_organisation, panel)
+        frame.library = panel
+        with patch("downaudible_windows.library.confirm_book_rule", return_value=(False, True)) as confirm:
+            LibraryPanel.change_book_rule(panel, HIDDEN_BOOKS, [one], enabled=True)
+            self.assertNotIn(HIDDEN_BOOKS, settings)
+            self.assertNotIn(SKIP_CONFIRMATIONS, settings)
+            confirm.return_value = (True, True)
+            LibraryPanel.change_book_rule(panel, HIDDEN_BOOKS, [one], enabled=True)
+            self.assertEqual(LibraryPanel.displayed_library_books(panel), [two])
+            self.assertEqual(MainFrame.downloadable_books(frame, [one, two]), [one, two])
+            LibraryPanel.change_book_rule(panel, IGNORED_BOOKS, [one], enabled=True)
+            confirm.assert_called_with(panel, IGNORED_BOOKS, [one])
+            self.assertEqual(LibraryPanel.display_status(panel, one, "Downloaded"), "Ignored · Downloaded")
+            self.assertEqual(LibraryPanel.display_status(panel, one, "Not downloaded"), "Ignored")
+            for scope in (HIDDEN_TITLES, IGNORED_TITLES):
+                panel.filters["visibility"] = scope
+                self.assertEqual(LibraryPanel.displayed_library_books(panel), [one])
+            panel.filters.clear()
+            self.assertEqual(MainFrame.downloadable_books(frame, [one, two]), [two])
+            self.assertEqual(MainFrame.downloadable_books(frame, [one, two], audio=False), [one, two])
+            LibraryPanel.change_book_rule(panel, HIDDEN_BOOKS, [one], enabled=False)
+            LibraryPanel.change_book_rule(panel, HIDDEN_BOOKS, [one], enabled=True)
+            self.assertEqual(confirm.call_count, 3)
+            LibraryPanel.reset_book_rule_confirmations(panel)
+            self.assertEqual(settings[SKIP_CONFIRMATIONS], {})
+            LibraryPanel.change_book_rule(panel, IGNORED_BOOKS, [one], enabled=False)
+            self.assertEqual(MainFrame.downloadable_books(frame, [one, two]), [one, two])
+
+    def test_title_actions_keep_one_checkable_ignore_command_for_mixed_selections(self):
+        hidden = {"_account_id": "acct", "asin": "HIDDEN"}
+        hidden_two = {"_account_id": "acct", "asin": "HIDDEN2"}
+        visible = {"_account_id": "acct", "asin": "VISIBLE"}
+        visible_two = {"_account_id": "acct", "asin": "VISIBLE2"}
+        hidden_books = {"HIDDEN": "Hidden book", "HIDDEN2": "Another hidden book"}
+        settings = {HIDDEN_BOOKS: {"acct": hidden_books}, IGNORED_BOOKS: {"acct": hidden_books}}
+        panel = SimpleNamespace(frame=SimpleNamespace(settings=settings), _menu_action=Mock(), change_book_rule=Mock())
+
+        def menu_actions(books):
+            panel._menu_action.reset_mock()
+            LibraryPanel.populate_title_rule_actions(panel, Mock(), books)
+            return {call.args[1]: (call.args[2], call.kwargs) for call in panel._menu_action.call_args_list}
+
+        actions = menu_actions([hidden])
+        self.assertEqual(set(actions), {"Unhide", "Ignore Downloads"})
+        self.assertEqual(actions["Ignore Downloads"][1], {"checked": True})
+        actions["Ignore Downloads"][0]()
+        panel.change_book_rule.assert_called_with(IGNORED_BOOKS, [hidden], enabled=False)
+
+        actions = menu_actions([hidden, visible])
+        self.assertEqual(set(actions), {"Hide Book", "Unhide", "Ignore Downloads"})
+        self.assertEqual(actions["Ignore Downloads"][1], {"checked": False})
+        actions["Ignore Downloads"][0]()
+        panel.change_book_rule.assert_called_with(IGNORED_BOOKS, [hidden, visible], enabled=True)
+
+        actions = menu_actions([hidden, hidden_two])
+        self.assertEqual(set(actions), {"Unhide 2 Books", "Ignore 2 Books"})
+        self.assertEqual(actions["Ignore 2 Books"][1], {"checked": True})
+
+        actions = menu_actions([hidden, hidden_two, visible, visible_two])
+        self.assertEqual(set(actions), {"Hide 2 Books", "Unhide 2 Books", "Ignore 2 Books"})
+        self.assertEqual(actions["Ignore 2 Books"][1], {"checked": False})
+
+        panel.accounts = [{"id": "acct"}]
+        panel.active_account_id = "acct"
+        with patch("downaudible_windows.library.confirm_book_rule", return_value=(False, False)) as confirm:
+            LibraryPanel.change_book_rule(panel, IGNORED_BOOKS, [hidden, hidden_two, visible, visible_two], enabled=True)
+        confirm.assert_called_once_with(panel, IGNORED_BOOKS, [visible, visible_two])
+
+    def test_finishing_audio_clears_new_title_at_the_batch_destination(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            catalogue = Catalogue(root)
+            book = {"asin": "NEW", "title": "New title"}
+            catalogue.record("acct", [], {})
+            catalogue.record("acct", [book], {})
+            complete = SimpleNamespace(is_complete=lambda: True)
+            frame = SimpleNamespace(demo=False, archived_audio_copies=Mock(return_value=[complete]))
+            panel = SimpleNamespace(frame=frame, catalogue=catalogue)
+            job = {"book": book, "kind": "Download", "account_id": "acct", "status": "Completed",
+                   "options": {"downloadAudio": False}}
+            destination = root / "Travel Archive"
+            batch = {"jobs": [job], "settings": {"archive_root": str(destination)}}
+            LibraryPanel.clear_finished_backups(panel, batch)
+            self.assertEqual(catalogue.get("acct")["pending"], {"NEW": "New title"})
+            job["options"]["downloadAudio"] = True
+            LibraryPanel.clear_finished_backups(panel, batch)
+            frame.archived_audio_copies.assert_called_once_with({**book, "_account_id": "acct"}, root=destination)
+            self.assertEqual(Catalogue(root).get("acct")["pending"], {})
+
     def test_verification_scopes_receipts_and_includes_explicit_matches(self):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp).resolve()

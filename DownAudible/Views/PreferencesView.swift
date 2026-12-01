@@ -53,7 +53,7 @@ enum SettingsPane: CaseIterable, Identifiable {
         @Bindable var model = model
         switch self {
         case .general:
-            GeneralPreferencesView(softwareUpdater: softwareUpdater)
+            GeneralPreferencesView(model: model, softwareUpdater: softwareUpdater)
         case .accounts:
             AccountPreferencesView(model: model)
         case .library:

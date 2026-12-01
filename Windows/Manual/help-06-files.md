@@ -14,7 +14,32 @@ Choose **Audiobooks > Verify and Repair Archive…**. DownAudible checks the cur
 
 The report lists titles with missing, incomplete, or unreadable audio. If a saved or partial copy needs attention and Audible no longer offers that title for download, the report shows repair as **Unavailable**. Check the titles to repair. To select repairable rows using the keyboard, highlight the rows and press Space, or choose **Select All Repairable**. Choose **Repair Selected** to queue replacement audio in **Downloads**. Repair uses your saved conversion options and adds replacement audio alongside existing files.
 
+Use [Repair from a backup](#repair-from-a-backup) to restore checked files from a local second copy.
+
 ![Archive verification report with missing audio, repair availability and the Repair Selected button.](images/archive-verification.png)
+
+## Open an archive on another computer
+
+1. Choose **Audiobooks > Export Archive Index…** or use the same command in **Library Actions**. Select **Include Checksums** to record a SHA-256 checksum for each file being indexed. This reads each file and helps identify changes that leave its size unchanged. Choose **Skip Checksums** to record file sizes alone.
+2. Copy the whole archive folder, including `DownAudible Archive.json`, to the other computer or an external drive. Keep the files in their relative locations. Export again after adding books or changing files. Each export adds or updates records for the selected account in the same index. Paths in the index use names supported on both macOS and Windows.
+3. On either platform, choose **Open Archive…** and select the folder with the index. Select a title to see its indexed files. **Open Audio** sends the first file of a complete M4B, M4A or MP3 copy to the default player. For a multipart book, play the rest of its files in the listed order.
+4. To use the folder as the download destination and link saved files to a signed-in account, choose **Use With Library…**. DownAudible checks complete audio copies and companion files for the account’s marketplace before linking them.
+
+![Open Archive shows the indexed audiobooks, paths for the selected title, and actions to open audio or use the archive with the Library.](images/archive-open.png)
+
+## Repair from a backup
+
+1. In **Settings > Files**, set the destination to the archive you want to repair. Keep the separate backup folder and its `DownAudible Archive.json` available.
+2. Choose **Audiobooks > Repair from Backup…** and select the backup folder. The preview compares backup and destination files and shows which files can be copied or need a valid backup copy. DownAudible checks backup file sizes and any recorded checksums.
+3. Choose **Restore Files** to copy the files in the preview. If an existing file differs from the backup, DownAudible keeps it beside the restored file with a suffix such as `.damaged-1`.
+
+## Copy to a portable player
+
+1. Select one or more books in the Library. Open the selection’s context menu and choose **Copy to Portable Player…**.
+2. Choose a folder on your player, USB drive or SD card. DownAudible looks for a complete M4B, M4A or MP3 copy of each selected title and prepares author and title folders. It numbers files in multipart books to preserve their order.
+3. Review the preview and choose **Copy Files**. Identical destination files are reused. If a different file occupies one of a book’s paths, DownAudible skips that book. Run the same copy again to finish an interrupted transfer.
+
+![Copy to Portable Player previews the ordered audio paths before copying them to the device.](images/archive-copy-preview.png)
 
 ## Templates
 

@@ -114,7 +114,7 @@ final class HelpCapture {
 
         let query = LibraryCatalog.Query(model.apiOptions)
         let catalog = LibraryCatalog(books: books, query: query, previous: LibraryCatalog(
-            books: Array(books.prefix(5)) + [makeBook(7)], query: query, previous: nil, refreshed: date
+            books: Array(books.prefix(3)) + [makeBook(7)], query: query, previous: nil, refreshed: date
         ), refreshed: date.addingTimeInterval(7_200))
         model.seedHelpScreenshotCatalogs([
             account.id: catalog,
@@ -127,7 +127,24 @@ final class HelpCapture {
         try capture("library-tags", size: (440, 268)) {
             LibraryTagsSheet(model: model, account: account.id, books: [books[2]])
         }
-        try capture("library-changes", size: (520, 360)) { LibraryChangesView(snapshot: catalog) }
+        model.seedHelpScreenshotTitleRules(hidden: [books[1], books[2]], ignored: [books[2], books[3]],
+                                           pending: Array(books.suffix(3)))
+        try capture("library-changes", size: (520, 360)) { LibraryChangesView(model: model) }
+        let previousSelection = model.selectedBooks
+        for (name, visibility, book) in [("library-hidden-titles", LibraryFilters.Visibility.hidden, books[1]),
+                                         ("library-ignored-titles", .ignored, books[3])] {
+            var filters = LibraryFilters()
+            filters.visibility = visibility
+            model.selectedBooks = [book.id]
+            try capture(name, title: "Library", size: (900, 390)) {
+                LibraryView(model: model, showsStatusBar: true, sort: .constant(LibrarySort()), filters: .constant(filters))
+            }
+        }
+        model.selectedBooks = previousSelection
+        try capture("library-new-titles", size: (690, 380)) {
+            LibraryPendingDownloadsView(model: model, account: account.id, onDownload: {})
+        }
+        model.seedHelpScreenshotTitleRules()
         try capture("library-all-accounts", size: (740, 440)) { AllAccountsLibraryView(model: model) }
 
         try capture("setup-welcome", size: (640, 380)) {
@@ -158,22 +175,24 @@ final class HelpCapture {
         try capture("library-search", title: "Library", size: (1_080, 405)) { workspace(.library) }
         model.helpScreenshotSearch = nil
         try capture("library-signed-out", title: "Library", size: (800, 380)) { workspace(.library, with: signedOut) }
+        model.seedHelpScreenshotTitleRules(ignored: [books[4]])
         try capture("library-status", title: "Library Status", size: (900, 565)) { LibraryStatusView(model: model) }
         try capture("library-unavailable", title: "Library Status", size: (900, 400)) {
             LibraryStatusView(model: model, unavailableOnly: true)
         }
+        model.seedHelpScreenshotTitleRules()
         try capture("library-filter", size: (440, 260)) {
             LibraryTextFilterView(field: .author, value: "Demo Au",
                                   suggestions: LibraryFilterSuggestions(field: .author, books: books)) { _ in }
         }
-        try capture("download-options", size: (560, 525)) {
+        try capture("download-options", size: (560, 600)) {
             DownloadOptionsView(model: model, request: DownloadRequest(books: [books[2]]))
         }
-        try capture("download-restart", size: (560, 525)) {
+        try capture("download-restart", size: (560, 600)) {
             DownloadOptionsView(model: model, request: DownloadRequest(books: [books[3]], restartsIncomplete: true))
         }
         model.downloadOptions.convert = true
-        try capture("download-conversion", size: (560, 570)) {
+        try capture("download-conversion", size: (560, 640)) {
             DownloadOptionsView(model: model, request: DownloadRequest(books: [books[2]]))
         }
         model.downloadOptions.convert = false
@@ -207,6 +226,22 @@ final class HelpCapture {
         }
         try capture("archive-verification", size: (690, 380), settle: 1) {
             ArchiveVerificationView(model: model)
+        }
+        if requested.isEmpty || requested.contains("archive-open") || requested.contains("archive-copy-preview") {
+            let player = fixture.appending(path: "Demo Player", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
+            if let audio = try PortableArchiveFile.capture(completedFile, root: archive, expectedBytes: nil, checksums: true) {
+                let title = PortableArchiveBook(asin: books[0].asin, title: books[0].title, authors: books[0].authors,
+                                                marketplace: account.marketplace.rawValue,
+                                                audio: [.init(kind: .converted, files: [audio])], extras: [])
+                try PortableArchive.write([title], in: archive)
+            }
+            try capture("archive-open", size: (650, 395), settle: 1) {
+                PortableArchiveView(model: model, request: .init(action: .open(archive)))
+            }
+            try capture("archive-copy-preview", size: (650, 395), settle: 1) {
+                PortableArchiveView(model: model, request: .init(action: .player([books[1], books[2]], player)))
+            }
         }
 
         try capture("transfers", title: "Downloads", size: (870, 396)) { workspace(.transfers) }
@@ -296,9 +331,11 @@ final class HelpCapture {
             (.conversion, "conversion"), (.files, "files"), (.notifications, "notifications")
         ]
         for (pane, name) in settings {
+            if pane == .general { model.seedHelpScreenshotTitleRules(suppressedConfirmations: [.hidden]) }
             try capture("settings-" + name, title: "DownAudible Settings", size: (720, 600)) {
                 PreferencesView(model: model, softwareUpdater: updater, selection: pane)
             }
+            if pane == .general { model.seedHelpScreenshotTitleRules() }
         }
         try capture("settings-library", size: (680, 570)) {
             SettingsPane.library.content(for: model, softwareUpdater: updater)

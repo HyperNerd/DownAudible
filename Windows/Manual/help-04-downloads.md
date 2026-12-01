@@ -6,13 +6,17 @@ In **Library**, select one or more books. Choose **Download Selected** to use yo
 
 **Download Missing** rechecks saved and matched files for eligible titles whose audio is unsaved, incomplete, or missing. It requests audio even when your saved options only include companion files. **Download Missing As…** opens the options with **Download audio** checked.
 
-![Download As showing file options, a destination, a folder template and example output paths for a sample title.](images/download-options.png)
+Check **Ignore Downloads** in a book’s context menu to skip it in new audio downloads. Clear the check mark or use **Include** in the **Ignored Titles** view to restore eligibility. Hidden titles remain eligible for library-wide downloads. See [Hide titles or ignore their downloads](help-03-library.md#hide-titles-or-ignore-their-downloads).
 
-Choose any combination of audio, available PDFs, cover images, chapter JSON and annotation JSON. For companion files only, clear **Download audio**. Select **Convert to M4B** to convert the audio. The checkbox shows the **Output format** chosen in **Settings > Conversion**. With conversion on, **Keep the original after conversion** saves the Audible audio alongside the converted copy. **Open after saving** can open the first original audio file or the first converted file in the Windows app associated with that format.
+![Download As showing Apply Preset, file and destination options, example paths, and Use as download defaults.](images/download-options.png)
+
+Use **Apply Preset** to choose **M4B only**, **Original + M4B**, or **MP3 by chapter**. These presets change the audio options and keep your companion-file selections. Use **Manage Presets > Save as Preset…** to keep your own audio and companion-file choices under a name. Use **Manage Presets > Remove Preset** to remove one you saved.
+
+Choose any combination of audio, available PDFs, cover images, chapter JSON and annotation JSON. For companion files only, clear **Download audio**. Select **Convert to M4B** or the option for your current output format to convert the audio, then use **Output format** and **Chapters** to choose what to save. With conversion on, **Keep the original after conversion** saves the Audible audio alongside the converted copy. **Open after saving** can open the first original audio file or the first converted file in the Windows app associated with that format.
 
 Choose **Audiobooks > Download > Download Missing PDFs…** to find titles in the current account view with a PDF available and no complete PDF recorded in the selected archive. Confirm **Download PDFs** to queue only the missing companion PDFs. This also checks titles with saved audio. The audio stays in place.
 
-Use **Save to** and **Folder template** to choose where the files go. **Example paths** shows where DownAudible expects to save the first title. Choose **Download** to save your file and conversion choices, destination and folder template for later downloads.
+Use **Save to** and **Folder template** to choose where the files go. **Example paths** shows where DownAudible expects to save the first title. Select **Use as download defaults** before choosing **Download** to save the displayed options, destination, and folder template for future downloads. Leave it clear to use the options for the current batch.
 
 ## Format and quality
 

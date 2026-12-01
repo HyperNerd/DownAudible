@@ -4,7 +4,7 @@
 
 Automatic conversion is off by default. To convert future downloads, open **File > Settings… > Downloads**, check **Download audio** and **Convert downloads to M4B**, then choose **OK**. **M4B** is the default **Output format**. Choose **M4A** or **MP3** in **Settings > Conversion** to change the output. The conversion checkbox shows the selected format.
 
-In **Download As**, select **Convert to M4B**, **Convert to M4A**, or **Convert to MP3**, then choose **Download**. This saves the conversion choice for later downloads. Select **Keep the original after conversion** to save the Audible audio alongside the converted copy. Clear it to save just the converted audio for a new download. When available, DownAudible adds book details supplied by Audible.
+In **Download As**, select **Convert to M4B**, **Convert to M4A**, or **Convert to MP3**, then choose **Output format** and **Chapters** for the batch. Select **Use as download defaults** before choosing **Download** to save these choices for later downloads. Select **Keep the original after conversion** to save the Audible audio alongside the converted copy. Clear it to save just the converted audio for a new download. When available, DownAudible adds book details supplied by Audible.
 
 If an AAX download cannot be unlocked, DownAudible tries the account’s activation bytes again. With **AAX with fallback** selected, DownAudible requests an AAXC copy for conversion if the activation bytes still fail. Any AAX copy already saved stays in your archive.
 

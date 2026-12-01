@@ -8,9 +8,11 @@ struct LibraryDownloadCommands: View {
     var body: some View {
         Menu("Download") {
             LibraryDownloadActions(model: model, visibleBooks: libraryContext?.visibleBooks, activateLibrary: activateLibrary)
-            if libraryContext != nil, !model.canAddToDownloadQueue {
+            if let libraryContext, !model.canAddToDownloadQueue {
                 Divider()
-                LibraryRestartAction(model: model, books: model.selectedAudiobooks, inMenuBar: true)
+                LibraryRestartAction(model: model, books: libraryContext.visibleBooks.filter {
+                    model.selectedBooks.contains($0.id)
+                }, inMenuBar: true)
             }
         }
         .appHelp("Choose which books to download and what to save.")
@@ -47,7 +49,7 @@ struct LibraryDownloadActions: View {
         }
             .keyboardShortcut(shortcut("d"))
             .appHelp("Download the selected audiobooks with the saved download options.")
-            .disabled(!model.canRequestDownloads || selection.isEmpty)
+            .disabled(!model.canRequestDownloads || eligibleWithSavedOptions(selection).isEmpty)
         Button("Download Selected As…") { reviewOptions(for: selection) }
             .keyboardShortcut(shortcut("d", modifiers: [.command, .option]))
             .appHelp("Choose what to save for the selected audiobooks before downloading.")
@@ -57,7 +59,7 @@ struct LibraryDownloadActions: View {
                 activateLibrary?()
                 model.reviewBulkDownload(visibleBooks, scope: .visibleResults)
             }
-            .disabled(!model.canRequestDownloads || visibleBooks.isEmpty)
+            .disabled(!model.canRequestDownloads || eligibleWithSavedOptions(visibleBooks).isEmpty)
             .appHelp("Review how many titles are visible and download only those titles using the saved options.")
         }
         Divider()
@@ -81,8 +83,8 @@ struct LibraryDownloadActions: View {
             model.reviewBulkDownload(model.books, scope: .entireLibrary)
         }
             .keyboardShortcut(shortcut("l", modifiers: [.command, .shift]))
-            .appHelp("Queue all titles in the loaded library with the saved options.")
-            .disabled(!model.canRequestDownloads || model.books.isEmpty)
+            .appHelp("Queue eligible titles in the loaded library with the saved options.")
+            .disabled(!model.canRequestDownloads || eligibleWithSavedOptions(model.books).isEmpty)
         Button("Download Entire Library As…") { reviewOptions(for: model.books) }
             .keyboardShortcut(shortcut("l", modifiers: [.command, .option, .shift]))
             .appHelp("Review the destination and file options for the whole loaded library.")
@@ -91,6 +93,10 @@ struct LibraryDownloadActions: View {
 
     private func shortcut(_ key: KeyEquivalent, modifiers: EventModifiers = .command) -> KeyboardShortcut? {
         activateLibrary == nil ? nil : KeyboardShortcut(key, modifiers: modifiers)
+    }
+
+    private func eligibleWithSavedOptions(_ books: [AudibleBook]) -> [AudibleBook] {
+        model.eligibleDownloads(books, includesAudio: model.downloadOptions.downloadAudio)
     }
 
     private func reviewOptions(for books: [AudibleBook]) {
@@ -120,7 +126,7 @@ struct LibraryRestartAction: View {
             Button("Restart Incomplete Downloads…") { model.restartDownloads(incomplete) }
                 .keyboardShortcut(inMenuBar ? KeyboardShortcut("d", modifiers: [.command, .control, .shift]) : nil)
                 .appHelp("Start these downloads over from byte zero.")
-                .disabled(!model.canRequestDownloads || incomplete.isEmpty)
+                .disabled(!model.canRequestDownloads || model.eligibleDownloads(incomplete, includesAudio: true).isEmpty)
         }
     }
 }

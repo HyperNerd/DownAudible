@@ -41,6 +41,26 @@ class CatalogueTests(unittest.TestCase):
         entry = self.catalogue.record("account", first, {"podcasts": "showSeries"}, now=self.now)
         self.assertEqual(entry["changes"], [])
 
+    def test_new_titles_stay_pending_across_refresh_and_sign_out_until_dismissed(self):
+        first = {"asin": "First"}
+        new = {"asin": "New", "title": "New Title"}
+        initial = {"podcasts": "ignore"}
+        self.assertEqual(self.catalogue.record("account", [first], initial, now=self.now)["pending"], {})
+        self.catalogue.record("account", [first, new], initial, now=self.now)
+        unchanged = self.catalogue.record("account", [first, new], initial, now=self.now)
+        self.assertEqual(unchanged["changes"], [])
+        self.assertEqual(unchanged["pending"], {"New": "New Title"})
+        self.catalogue.record("account", [first], {"podcasts": "showSeries"}, now=self.now)
+        self.catalogue.remove("account", keep_pending=True)
+
+        reopened = Catalogue(self.path)
+        self.assertEqual(reopened.get("account")["books"], [])
+        baseline = reopened.record("account", [first, new], initial, now=self.now)
+        self.assertEqual(baseline["pending"], {"New": "New Title"})
+        reopened.clear_pending("account", {"New"})
+        later = Catalogue(self.path).record("account", [first, new], initial, now=self.now)
+        self.assertEqual(later["pending"], {})
+
     def test_access_progress_and_tag_values_keep_unknowns_distinct(self):
         self.assertEqual(access_label({"isAudiblePlus": True, "isIndefinite": False}), "Audible Plus")
         self.assertEqual(access_label({"isIndefinite": True}), "Indefinite Access")

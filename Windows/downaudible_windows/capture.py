@@ -6,6 +6,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
+from shutil import copyfile
 from time import monotonic
 
 import wx
@@ -31,9 +32,13 @@ from .insights import (
     TitleCheckDialog,
 )
 from .jobs import demo_audio
-from .library import LibraryFilterDialog
+from .library import HIDDEN_TITLES, IGNORED_TITLES, LibraryFilterDialog
+from .library_catalog import HIDDEN_BOOKS, IGNORED_BOOKS, SKIP_CONFIRMATIONS
+from .library_management import PendingBackupsDialog, book_rule_dialog
 from .media import LocalAudio
 from .media_views import ArchiveVerificationDialog, BookEditor
+from .portable_archive import AudioGroup, Member, Title, load_index, prepare_player, save_index
+from .portable_archive_views import ArchiveBrowser
 from .reading_views import AnnotationsDialog, GoodreadsDialog
 from .refusal import RetryAfter
 from .settings_views import PAGES, SettingsDialog, SetupDialog, place_dialog
@@ -212,6 +217,65 @@ def run_capture(frame, directory, smoke=None):
             return frame.library.library_changes_dialog()
         finally:
             sample["changes"] = previous
+
+    def pending_backups():
+        sample = frame.library.catalogue.get(demo_account)
+        previous_pending = sample["pending"]
+        previous_ignored = frame.settings[IGNORED_BOOKS]
+        sample["pending"] = {book["asin"]: book["title"] for book in sample_books[3:]}
+        frame.settings[IGNORED_BOOKS] = {demo_account: {sample_books[4]["asin"]: sample_books[4]["title"]}}
+        try:
+            return PendingBackupsDialog(frame, frame.library)
+        finally:
+            frame.settings[IGNORED_BOOKS] = previous_ignored
+            sample["pending"] = previous_pending
+            frame.library.catalogue.entries[demo_account] = sample
+
+    title_filter_state = {}
+
+    def filtered_titles(scope):
+        library = frame.library
+        title_filter_state.update(filters=library.filters.copy(), selected={book["asin"] for book in library.selected_books()},
+                                  rules={key: frame.settings[key] for key in (HIDDEN_BOOKS, IGNORED_BOOKS)})
+        for key, indices in ((HIDDEN_BOOKS, (0, 1)), (IGNORED_BOOKS, (0, 2))):
+            frame.settings[key] = {demo_account: {sample_books[i]["asin"]: sample_books[i]["title"] for i in indices}}
+        library.set_filter("visibility", scope)
+        for index in range(library.list.GetItemCount()):
+            library.list.Select(index)
+        library.list.Focus(0)
+        library.list.SetFocus()
+        library.update_status()
+        return frame
+
+    def restore_title_filter():
+        library = frame.library
+        frame.settings.update(title_filter_state["rules"])
+        library.filters = title_filter_state["filters"]
+        library.render()
+        for index, book in enumerate(library.list.rows):
+            library.list.Select(index, book["asin"] in title_filter_state["selected"])
+        library.update_status()
+
+    def library_status():
+        previous = frame.settings[IGNORED_BOOKS]
+        frame.settings[IGNORED_BOOKS] = {demo_account: {sample_books[4]["asin"]: sample_books[4]["title"]}}
+        try:
+            return frame.library.show_library_status()
+        finally:
+            frame.settings[IGNORED_BOOKS] = previous
+
+    def download_options():
+        dialog = DownloadDialog(frame, [sample_books[1]])
+        dialog.apply_preset("MP3 by chapter")
+        return dialog
+
+    def general_settings():
+        previous = frame.settings[SKIP_CONFIRMATIONS]
+        frame.settings[SKIP_CONFIRMATIONS] = {HIDDEN_BOOKS: True}
+        try:
+            return SettingsDialog(frame, "General")
+        finally:
+            frame.settings[SKIP_CONFIRMATIONS] = previous
 
     def signed_out_library():
         frame.settings["audible_accounts"] = []
@@ -392,6 +456,27 @@ def run_capture(frame, directory, smoke=None):
                                          lambda cancel: {"DEMO000003": [synthetic_audio]},
                                          on_repair=lambda books: False)
 
+    def open_archive():
+        root = synthetic_audio.parent
+        audio = Member(synthetic_audio.name, synthetic_audio.stat().st_size)
+        title = Title("DEMO000003", "Demo Book 3", ["Demo Author 2"], "uk",
+                      [AudioGroup("converted", [audio])], [])
+        save_index(root, [title])
+        return ArchiveBrowser(frame.archive_tools, root, load_index(root))
+
+    def copy_archive_preview():
+        destination = frame.data_dir / "Sample Player"
+        destination.mkdir(exist_ok=True)
+        parts = [synthetic_audio.with_name(f"Demo Book 3 Part {number}.m4b") for number in (1, 2)]
+        for part in parts:
+            copyfile(synthetic_audio, part)
+        plan = prepare_player(destination, [
+            ("DEMO000003", "Demo Book 3", ["Demo Author 2"], parts),
+            ("DEMO000004", "Demo Book 4", ["Demo Author 2"], []),
+        ])
+        wx.CallAfter(frame.archive_tools.confirm_copies, "Copy to Portable Player", "Copy Files", destination, plan)
+        return frame
+
     def retry_activation():
         frame.show_transfers()
         dialog = frame.transfers.activation_dialog()
@@ -469,6 +554,11 @@ def run_capture(frame, directory, smoke=None):
         ("library", selected_library, None, 350),
         ("library-all-accounts", all_accounts_library, single_account_library, 350),
         ("library-changes", library_changes, None, 350),
+        ("library-pending-backups", pending_backups, None, 350),
+        ("library-hidden-filter", lambda: filtered_titles(HIDDEN_TITLES), restore_title_filter, 350),
+        ("library-ignored-filter", lambda: filtered_titles(IGNORED_TITLES), restore_title_filter, 350),
+        ("library-title-confirmation", lambda: book_rule_dialog(frame, HIDDEN_BOOKS, sample_books[:1])[0], None, 350),
+        ("library-ignore-confirmation", lambda: book_rule_dialog(frame, IGNORED_BOOKS, sample_books[:3])[0], None, 350),
         ("library-search", library_search, reset_library, 350),
         ("library-filter", lambda: LibraryFilterDialog(frame, "authors", "Author", "Demo Au",
                                                        ["Demo Author 1", "Demo Author 2"]), None, 350),
@@ -491,8 +581,8 @@ def run_capture(frame, directory, smoke=None):
         ("sign-in-verification", sign_in_verification, None, 350),
         ("import-account", import_account, None, 600),
         ("import-openaudible", import_open_audible, None, 600),
-        ("library-status", frame.library.show_library_status, None, 450),
-        ("download-options", lambda: DownloadDialog(frame, [frame.library.books[1]]), None, 400),
+        ("library-status", library_status, None, 450),
+        ("download-options", download_options, None, 400),
         ("download-visible-results", lambda: frame.bulk_download_dialog("Download Visible Results", 3), None, 400),
         ("audible-wishlist", frame.library.wishlist, None, 700),
         ("audible-catalogue", lambda: CatalogDialog(frame, frame.library.client, frame.library.active_account_id), None, 700),
@@ -511,17 +601,21 @@ def run_capture(frame, directory, smoke=None):
         ("book-chapter-repair", book_chapter_repair, None, 2200),
         ("book-editor-download", lambda: BookEditor(frame, [], book=frame.library.books[4]), None, 350),
         ("archive-verification", archive_report, None, 900),
+        ("archive-open", open_archive, None, 400),
+        ("archive-copy-preview", copy_archive_preview, None, 400),
         ("transfers", lambda: (frame.show_transfers(), frame)[1], None, 450),
         ("transfers-pacing", paced_transfers, restore_transfers, 400),
         ("transfers-refusal", refused_transfers, restore_transfers, 400),
         ("retry-activation", retry_activation, None, 350),
+        ("settings-general", general_settings, None, 400),
         *[(f"settings-{page.lower()}", lambda page=page: SettingsDialog(frame, page), None, 400)
-          for page in PAGES if page != "Audiobookshelf"],
+          for page in PAGES if page not in {"General", "Audiobookshelf"}],
         ("settings-audiobookshelf", shelf_settings, None, 400),
         ("audiobookshelf-uploads", shelf_uploads, restore_shelf, 400),
         ("jobs-pacing", pacing_settings, None, 400),
         ("conversion-mp3", mp3_settings, None, 400),
     ]
+    modal_titles = {"audible-export": "Export Encrypted Account File", "archive-copy-preview": "Copy to Portable Player"}
 
     def next_action():
         if not actions:
@@ -543,9 +637,9 @@ def run_capture(frame, directory, smoke=None):
         def save():
             try:
                 target = window
-                if name == "audible-export":
+                if name in modal_titles:
                     target = next(item for item in wx.GetTopLevelWindows()
-                                  if item.IsShown() and item.GetTitle() == "Export Encrypted Account File")
+                                  if item.IsShown() and item.GetTitle() == modal_titles[name])
                     _in_front(target, work)
                 if name == "book-editor" and target.sections.GetItemCount():
                     target.sections.CheckItem(0, False)

@@ -59,7 +59,7 @@ The **Audiobooks** menu groups download commands under **Download** and library 
 
 ## Library file matching and selected books
 
-![Demo book contextual menu highlighting Edit Book and Match to Audio Files.](images/library-book-menu.png)
+![Demo book contextual menu showing Edit Book and Match to Audio Files.](images/library-book-menu.png)
 
 | Command | Shortcut |
 | --- | --- |

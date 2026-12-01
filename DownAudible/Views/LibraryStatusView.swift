@@ -29,19 +29,28 @@ struct LibraryStatusView: View {
 
     private var library: some View {
         let transfers = model.activeLibraryAudioTransfers
-        let rows = model.books.map { book in
+        let rows = model.visibleLibraryBooks.map { book in
             Row(
                 book: book, status: model.downloadStatus(for: book),
-                transfer: transfers[book.id], missingFileCount: model.missingOutputFiles(for: book).count
+                transfer: transfers[book.id], missingFileCount: model.missingOutputFiles(for: book).count,
+                isIgnored: model.hasTitleRule(.ignored, for: book.id)
             )
         }
-        let groups = Dictionary(grouping: rows, by: \.category)
+        var groups = Dictionary(grouping: rows, by: \.category)
+        groups[.toDownload]?.removeAll(where: \.isIgnored)
+        let ignored = rows.filter(\.isIgnored)
         let scope = selection ?? .all
+        let shown = switch scope {
+        case .all: rows
+        case .ignored: ignored
+        case .category(let category): groups[category, default: []]
+        }
         return HSplitView {
             List(selection: $selection) {
                 Section("Library") {
                     categoryRow(.all, count: rows.count)
                     categoryRow(.category(.toDownload), count: groups[.toDownload]?.count ?? 0)
+                    categoryRow(.ignored, count: ignored.count)
                 }
                 Section("Already Have Audio") {
                     categoryRow(.category(.downloaded), count: groups[.downloaded]?.count ?? 0)
@@ -58,10 +67,7 @@ struct LibraryStatusView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(scope)
                 Divider()
-                booksTable(
-                    scope.category.map { groups[$0, default: []] } ?? rows,
-                    showsTransfers: !transfers.isEmpty
-                )
+                booksTable(shown, showsTransfers: !transfers.isEmpty)
             }
             .frame(minWidth: 540)
         }
@@ -151,16 +157,13 @@ struct LibraryStatusView: View {
     }
 
     private enum Scope: Hashable {
-        case all
+        case all, ignored
         case category(LibraryAudioCategory)
-
-        var category: LibraryAudioCategory? {
-            if case .category(let category) = self { category } else { nil }
-        }
 
         var title: String {
             switch self {
             case .all: "All Audiobooks"
+            case .ignored: "Ignored"
             case .category(.toDownload): "To Download"
             case .category(.downloaded): "Downloaded"
             case .category(.matched): "Matched"
@@ -171,6 +174,7 @@ struct LibraryStatusView: View {
         var icon: String {
             switch self {
             case .all: "books.vertical"
+            case .ignored: "minus.circle"
             case .category(.toDownload): LibraryDownloadStatus.notDownloaded.systemImage
             case .category(.downloaded): LibraryDownloadStatus.downloaded.systemImage
             case .category(.matched): LibraryDownloadStatus.matched.systemImage
@@ -181,7 +185,8 @@ struct LibraryStatusView: View {
         var explanation: String {
             switch self {
             case .all: "Compare your saved audio with the titles available to download from Audible."
-            case .category(.toDownload): "Download Missing uses these titles. Queued and active titles stay here until a local copy is available."
+            case .ignored: "DownAudible skips new audio downloads for these titles. Use the Ignored Titles filter in the Library to include them again."
+            case .category(.toDownload): "Visible titles eligible for Download Missing. Queued and active titles stay here until a local copy is available."
             case .category(.downloaded): "At least one complete audio copy is saved in your archive."
             case .category(.matched): "Audio is available from a file or folder you matched to the library."
             case .category(.unavailable): "These titles need a local copy and Audible marks their downloads as unavailable."
@@ -194,6 +199,7 @@ struct LibraryStatusView: View {
         let status: LibraryDownloadStatus
         let transfer: Transfer.Status?
         let missingFileCount: Int
+        let isIgnored: Bool
 
         var id: AudibleBook.ID { book.id }
         var title: String { book.title }
@@ -209,6 +215,7 @@ struct LibraryStatusView: View {
         }
 
         var availability: String {
+            if isIgnored { return "Ignored" }
             if book.isDownloadable { return "Available" }
             return switch book.downloadUnavailableReason {
             case .podcastSeries: "Podcast series"
@@ -219,6 +226,7 @@ struct LibraryStatusView: View {
         }
 
         var availabilityDetails: String {
+            if isIgnored { return "New audio downloads are ignored for this title." }
             if book.isDownloadable { return "Audible offers this title for download." }
             return switch book.downloadUnavailableReason {
             case .podcastSeries: "Audible offers individual podcast episodes for download when available."

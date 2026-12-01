@@ -154,7 +154,7 @@ struct BookEditorView: View {
                     Button(downloadID == nil ? "Download Original" : "Retry Download") {
                         downloadID = model.downloadOriginalForBookEdit(request)
                     }
-                    .disabled(!model.canStartDownloads || !request.destination.isValid)
+                    .disabled(!model.canStartDownloads || !request.destination.isValid || ignoresDownloads)
                 }
             }
         }
@@ -170,12 +170,18 @@ struct BookEditorView: View {
     }
 
     private var downloadMessage: String {
+        if ignoresDownloads { return "Untick Ignore Downloads for this title in the Library to download its audio." }
         if case .failed(let message) = downloadStatus { return message }
         return if request.origin.book?.isDownloadable == true {
             "Download the original audio to preview and edit this book."
         } else {
             "Match this book to an audio file in Library to open it in the editor."
         }
+    }
+
+    private var ignoresDownloads: Bool {
+        guard let book = request.origin.book, let account = request.account else { return false }
+        return model.hasTitleRule(.ignored, for: book.id, account: account.id)
     }
 
     private var canConvert: Bool {

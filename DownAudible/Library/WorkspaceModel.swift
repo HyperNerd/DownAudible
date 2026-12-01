@@ -32,7 +32,7 @@ final class WorkspaceModel {
         var description: String {
             switch self {
             case .missing: "Missing audio across the loaded library."
-            case .entireLibrary: "Every title in the loaded library."
+            case .entireLibrary: "Eligible titles across the loaded library."
             case .visibleResults: "Only the titles currently shown in the library table."
             case .selectedBooks: "Only the selected titles."
             }
@@ -48,6 +48,10 @@ final class WorkspaceModel {
         case busy
 
         var errorDescription: String? { "Wait for the current account operation to finish, then try again." }
+    }
+
+    private struct IgnoredDownloadsError: LocalizedError {
+        var errorDescription: String? { "Untick Ignore Downloads for the titles you want to download." }
     }
 
     var page: WorkspacePage? = .library
@@ -109,6 +113,10 @@ final class WorkspaceModel {
         didSet { save(downloadOptions, as: "DownloadOptions") }
     }
 
+    var downloadPresets: [DownloadPreset] {
+        didSet { save(downloadPresets, as: "DownloadPresets") }
+    }
+
     var apiOptions: AudibleAPIOptions {
         didSet { save(apiOptions, as: "AudibleAPIOptions") }
     }
@@ -129,6 +137,10 @@ final class WorkspaceModel {
 
     var libraryOrganization: LibraryOrganization {
         didSet { save(libraryOrganization, as: "LibraryOrganization") }
+    }
+
+    private(set) var titlePreferences: LibraryTitlePreferences {
+        didSet { save(titlePreferences, as: "LibraryTitlePreferences") }
     }
 
     var backgroundLibraryRefresh: Bool {
@@ -228,10 +240,12 @@ final class WorkspaceModel {
         conversionPreferences = Self.load("ConversionPreferences", from: defaults) ?? ConversionPreferences()
         appleBooksDestination = defaults.string(forKey: "AppleBooksDestination").flatMap(AppleBooksDestination.init(rawValue:)) ?? .off
         downloadOptions = Self.load("DownloadOptions", from: defaults) ?? DownloadOptions()
+        downloadPresets = Self.load("DownloadPresets", from: defaults) ?? []
         apiOptions = Self.load("AudibleAPIOptions", from: defaults) ?? AudibleAPIOptions()
         transferPreferences = Self.load("TransferPreferences", from: defaults) ?? TransferPreferences()
         downloadPacing = Self.load("DownloadPacing", from: defaults) ?? DownloadPacing()
         libraryOrganization = Self.load("LibraryOrganization", from: defaults) ?? LibraryOrganization()
+        titlePreferences = Self.load("LibraryTitlePreferences", from: defaults) ?? LibraryTitlePreferences()
         backgroundLibraryRefresh = defaults.bool(forKey: "BackgroundLibraryRefresh")
         audibleRetryDelays = Self.load("AudibleRetryDelays", from: defaults) ?? [:]
         shelfSettings = Self.load("AudiobookshelfSettings", from: defaults) ?? ShelfSettings()
@@ -273,6 +287,19 @@ final class WorkspaceModel {
     func seedHelpScreenshotCatalogs(_ catalogs: [UUID: LibraryCatalog]) {
         catalogSnapshots = catalogs
     }
+
+    func seedHelpScreenshotTitleRules(
+        hidden: [AudibleBook] = [], ignored: [AudibleBook] = [], pending: [AudibleBook] = [],
+        suppressedConfirmations: [LibraryTitlePreferences.Rule] = []
+    ) {
+        guard let account = activeAccountID else { return }
+        var preferences = LibraryTitlePreferences()
+        preferences.set(.hidden, for: hidden.map(LibraryTitlePreferences.Title.init), account: account, enabled: true)
+        preferences.set(.ignored, for: ignored.map(LibraryTitlePreferences.Title.init), account: account, enabled: true)
+        preferences.markNew(pending, account: account)
+        for rule in suppressedConfirmations { preferences.suppressConfirmation(for: rule) }
+        titlePreferences = preferences
+    }
     #endif
 
     var layout: ArchiveLayout {
@@ -310,7 +337,8 @@ final class WorkspaceModel {
 
     var missingBooks: [AudibleBook] {
         books.filter { book in
-            LibraryAudioCategory(status: downloadStatus(for: book), isDownloadable: book.isDownloadable) == .toDownload
+            !hasTitleRule(.ignored, for: book.id)
+                && LibraryAudioCategory(status: downloadStatus(for: book), isDownloadable: book.isDownloadable) == .toDownload
         }
     }
 
@@ -555,6 +583,7 @@ final class WorkspaceModel {
             try client(for: account).signOut()
             accounts.removeAll { $0.id == account.id }
             libraryOrganization.removeAccount(account.id)
+            titlePreferences.removeAccount(account.id)
             catalogSnapshots[account.id] = nil
             catalogFailures[account.id] = nil
             audibleRetryDelays[account.id] = nil
@@ -569,6 +598,101 @@ final class WorkspaceModel {
         } catch {
             show("Couldn’t remove the account", error: error)
         }
+    }
+
+    func hasTitleRule(_ rule: LibraryTitlePreferences.Rule, for id: AudibleBook.ID, account: UUID? = nil) -> Bool {
+        guard let account = account ?? activeAccountID else { return false }
+        return titlePreferences.contains(id, rule: rule, account: account)
+    }
+
+    var visibleLibraryBooks: [AudibleBook] {
+        filterVisibleLibraryBooks(books)
+    }
+
+    func filterVisibleLibraryBooks(_ books: [AudibleBook]) -> [AudibleBook] {
+        books.filter { !hasTitleRule(.hidden, for: $0.id) }
+    }
+
+    var hasPendingDownloads: Bool {
+        guard let account = activeAccountID else { return false }
+        return !titlePreferences.pendingIDs(for: account).isEmpty
+    }
+
+    func pendingDownloads(for account: UUID) -> [PendingLibraryDownload] {
+        let current = activeAccountID == account ? books : (catalogSnapshots[account]?.books ?? [])
+        let byID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return titlePreferences.pendingTitles(for: account).map { entry in
+            guard let book = byID[entry.id] else { return .init(title: entry, status: .outsideLibrary) }
+            let status: PendingLibraryDownload.Status
+            if hasTitleRule(.ignored, for: book.id, account: account) {
+                status = .ignored
+            } else if activeAccountID == account, [.downloaded, .matched].contains(downloadStatus(for: book)) {
+                status = .saved
+            } else {
+                status = book.isDownloadable ? .ready : .unavailable
+            }
+            return .init(title: .init(book), status: status)
+        }
+    }
+
+    func dismissPendingDownloads(_ ids: Set<AudibleBook.ID>, account: UUID) {
+        titlePreferences.clearPending(ids, account: account)
+    }
+
+    @discardableResult
+    func queuePendingDownloads(_ ids: Set<AudibleBook.ID>, account: UUID) -> Bool {
+        guard canRequestDownloads, activeAccountID == account, !isCheckingFiles, !isRefreshing,
+              !isScanning, layout.isValid else { return false }
+        let ready = Set(pendingDownloads(for: account).lazy.filter { $0.status == .ready }.map(\.id))
+        let selected = books.filter { ids.contains($0.id) && ready.contains($0.id) }
+        guard !selected.isEmpty else { return false }
+        var options = downloadOptions
+        options.downloadAudio = true
+        startDownloads(for: selected, options: options)
+        return isTransferring
+    }
+
+    func eligibleDownloads(_ books: [AudibleBook], includesAudio: Bool) -> [AudibleBook] {
+        includesAudio ? books.filter { !hasTitleRule(.ignored, for: $0.id) } : books
+    }
+
+    func setTitleRule(_ rule: LibraryTitlePreferences.Rule, for books: [AudibleBook], enabled: Bool) {
+        guard let account = activeAccountID else { return }
+        let entries = books.filter { hasTitleRule(rule, for: $0.id, account: account) != enabled }
+            .map(LibraryTitlePreferences.Title.init)
+        guard !entries.isEmpty else { return }
+        var suppressConfirmation = false
+        if enabled, titlePreferences.requiresConfirmation(for: rule) {
+            let alert = Self.titleRuleConfirmation(rule, titles: entries)
+            guard alert.runModal() == .alertFirstButtonReturn, activeAccountID == account else { return }
+            suppressConfirmation = alert.suppressionButton?.state == .on
+        }
+        var updated = titlePreferences
+        if suppressConfirmation { updated.suppressConfirmation(for: rule) }
+        updated.set(rule, for: entries, account: account, enabled: enabled)
+        titlePreferences = updated
+    }
+
+    static func titleRuleConfirmation(_ rule: LibraryTitlePreferences.Rule, titles: [LibraryTitlePreferences.Title]) -> NSAlert {
+        let alert = NSAlert()
+        let title = titles.count == 1 ? "“\(titles[0].name)”" : "\(titles.count.formatted()) books"
+        switch rule {
+        case .hidden:
+            alert.messageText = "Hide \(title) from the library?"
+            alert.informativeText = "Hidden titles stay eligible for whole-library downloads. Use the Hidden Titles filter to find and unhide them."
+        case .ignored:
+            alert.messageText = "Ignore downloads for \(title)?"
+            alert.informativeText = "DownAudible skips these titles for new audio downloads. Untick Ignore Downloads to include them again."
+        }
+        alert.addButton(withTitle: rule.enableLabel(for: titles.count))
+        alert.addButton(withTitle: "Cancel")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Don’t ask again"
+        return alert
+    }
+
+    func resetLibraryConfirmations() {
+        titlePreferences.resetConfirmations()
     }
 
     func cliProfiles(config: URL) async throws -> [AudibleCLIProfile] {
@@ -744,9 +868,13 @@ final class WorkspaceModel {
                 let loadedBooks = try await client(for: account, with: options).library()
                 try Task.checkCancellation()
                 guard accounts.contains(where: { $0.id == account.id }) else { continue }
-                catalogSnapshots[account.id] = LibraryCatalog(
+                let snapshot = LibraryCatalog(
                     books: loadedBooks, query: query, previous: catalogSnapshots[account.id]
                 )
+                catalogSnapshots[account.id] = snapshot
+                if let additions = snapshot.changes?.added, !additions.isEmpty {
+                    titlePreferences.markNew(additions, account: account.id)
+                }
                 catalogFailures[account.id] = nil
                 changed = true
                 if activeAccountID == account.id, signedIn {
@@ -813,6 +941,10 @@ final class WorkspaceModel {
         inventory = current
         validLocalMatches = valid
         exportedFiles = current.mapValues(\.files).filter { !$0.value.isEmpty }
+        let saved = Set(titlePreferences.pendingIDs(for: account.id).lazy.filter {
+            !(current[$0]?.files.isEmpty ?? true) || !(valid[$0]?.isEmpty ?? true)
+        })
+        if !saved.isEmpty { titlePreferences.clearPending(saved, account: account.id) }
     }
 
     func downloadStatus(for book: AudibleBook) -> LibraryDownloadStatus {
@@ -978,7 +1110,7 @@ final class WorkspaceModel {
                   !isRefreshing, !isScanning, !isCheckingFiles else { return }
             let missing = missingBooks
             guard !missing.isEmpty else {
-                notice = Notice(title: "Library is up to date", message: "Every downloadable title has a saved or matched audio file.")
+                notice = Notice(title: "Library is up to date", message: "Every eligible title has a saved or matched audio file.")
                 return
             }
             if customizing {
@@ -990,21 +1122,27 @@ final class WorkspaceModel {
     }
 
     func reviewBulkDownload(_ books: [AudibleBook], scope: LibraryDownloadScope, ensureAudio: Bool = false) {
-        guard canRequestDownloads, !books.isEmpty, let accountID = activeAccountID else { return }
+        let eligible = eligibleDownloads(books, includesAudio: ensureAudio || downloadOptions.downloadAudio)
+        guard canRequestDownloads, !eligible.isEmpty, let accountID = activeAccountID else { return }
         if !ensureAudio, !downloadOptions.hasSelection {
             requestDownloads(books)
             return
         }
+        let ignored = books.count - eligible.count
+        var message = "\(scope.description) The batch uses your saved download options."
+        if ignored > 0 {
+            message += ignored == 1 ? " One ignored title will be skipped." : " \(ignored.formatted()) ignored titles will be skipped."
+        }
         guard confirmLibraryDownload(
-            count: books.count, message: "\(scope.description) The batch uses your saved download options."
+            count: eligible.count, message: message
         ) else { return }
         let loadedIDs = Set(self.books.map(\.id))
         guard activeAccountID == accountID, canRequestDownloads,
-              books.allSatisfy({ loadedIDs.contains($0.id) }) else {
+              eligible.allSatisfy({ loadedIDs.contains($0.id) }) else {
             notice = Notice(title: "The batch could not start", message: "The library or download queue changed. Review your titles and choose the download again.")
             return
         }
-        requestDownloads(books, ensureAudio: ensureAudio)
+        requestDownloads(eligible, ensureAudio: ensureAudio)
     }
 
     func requestSelectedDownloads(_ books: [AudibleBook]) {
@@ -1044,7 +1182,7 @@ final class WorkspaceModel {
     }
 
     func restartDownloads(_ books: [AudibleBook]) {
-        let resumable = books.filter { hasIncompleteDownload(for: $0) }
+        let resumable = eligibleDownloads(books, includesAudio: true).filter { hasIncompleteDownload(for: $0) }
         guard canRequestDownloads, !resumable.isEmpty else { return }
         downloadRequest = DownloadRequest(books: resumable, restartsIncomplete: true, requestsAudio: true)
     }
@@ -1066,10 +1204,16 @@ final class WorkspaceModel {
 
     func startDownloads(
         for books: [AudibleBook], options: DownloadOptions, restartsIncomplete: Bool = false, repairsArchive: Bool = false,
-        existingFiles: ExistingFiles? = nil, audioOptions: AudibleAPIOptions? = nil, forceRemoteAudio: Bool = false
+        existingFiles: ExistingFiles? = nil, audioOptions: AudibleAPIOptions? = nil, forceRemoteAudio: Bool = false,
+        conversion: ConversionPreferences? = nil, archiveLayout: ArchiveLayout? = nil, rememberOptions: Bool = false
     ) {
         guard canStartDownloads, options.hasSelection, !restartsIncomplete || options.downloadAudio,
               let account = activeAccount else { return }
+        let books = eligibleDownloads(books, includesAudio: options.downloadAudio)
+        guard !books.isEmpty else {
+            show("Downloads Ignored", error: IgnoredDownloadsError())
+            return
+        }
         let work = books.map { book in
             TransferWork.library(book, matches: restartsIncomplete || repairsArchive || forceRemoteAudio ? [] : sourceFiles(for: book))
         }
@@ -1078,10 +1222,18 @@ final class WorkspaceModel {
             : transferPreferences.jobLimit
         var preferences = transferPreferences
         if let existingFiles { preferences.existingFiles = existingFiles }
+        let destination = archiveLayout ?? layout
+        let conversion = conversion ?? conversionPreferences
+        if rememberOptions {
+            folderTemplate = destination.template
+            outputDirectory = destination.root
+            downloadOptions = options
+            conversionPreferences = conversion
+        }
         run(
             TransferBatch(
-                work: work, account: account, apiOptions: audioOptions ?? apiOptions, layout: layout, options: options,
-                conversion: conversionPreferences, appleBooks: appleBooksDestination,
+                work: work, account: account, apiOptions: audioOptions ?? apiOptions, layout: destination, options: options,
+                conversion: conversion, appleBooks: appleBooksDestination,
                 preferences: preferences, jobLimit: jobLimit, repairsArchive: repairsArchive ? true : nil,
                 forcesRemoteAudio: forceRemoteAudio ? true : nil
             ), restartIncomplete: restartsIncomplete
@@ -1211,7 +1363,7 @@ final class WorkspaceModel {
 
     func downloadOriginalForBookEdit(_ request: BookEditRequest) -> UUID? {
         guard canStartDownloads, let book = request.origin.book, book.isDownloadable,
-              request.account?.id == activeAccountID else { return nil }
+              request.account?.id == activeAccountID, !hasTitleRule(.ignored, for: book.id) else { return nil }
         let batch = TransferBatch(
             work: [.library(book, matches: [])], account: request.account, apiOptions: request.apiOptions,
             layout: request.destination, options: DownloadOptions(), conversion: conversionPreferences,
@@ -1247,7 +1399,8 @@ final class WorkspaceModel {
         guard canAddToDownloadQueue, let batch = lastBatch else { return [] }
         let libraryIDs = Set(self.books.map(\.id))
         var queuedIDs = Set(batch.work.compactMap(\.bookID))
-        return books.filter { libraryIDs.contains($0.id) && queuedIDs.insert($0.id).inserted }
+        return eligibleDownloads(books, includesAudio: batch.options.downloadAudio)
+            .filter { libraryIDs.contains($0.id) && queuedIDs.insert($0.id).inserted }
     }
 
     func addToDownloadQueue(_ books: [AudibleBook]) {
@@ -1633,6 +1786,10 @@ final class WorkspaceModel {
                     }, feedback: feedback, progress: progress
                 )
                 transfers[index].restartPending = false
+                if batch.options.downloadAudio, !receipt.audioFiles.isEmpty,
+                   titlePreferences.pendingIDs(for: account.id).contains(book.id) {
+                    titlePreferences.clearPending([book.id], account: account.id)
+                }
                 if batch.options.downloadAudio, activeAccountID == account.id, layout == batch.layout {
                     scheduleFileCheck()
                 }
@@ -1848,6 +2005,7 @@ final class WorkspaceModel {
     }
 
     var showingArchiveVerification = false
+    var portableArchiveRequest: PortableArchiveRequest?
     var titleCheckRequest: TitleCheckRequest?
     var annotationsRequest: AnnotationsRequest?
     var goodreadsExport: GoodreadsExport?
@@ -1888,7 +2046,9 @@ final class WorkspaceModel {
         guard layout.isValid else { throw ArchiveError.invalidTemplate }
         let titles = books.filter { choices.contains($0.id) && $0.isDownloadable }
         guard !titles.isEmpty else { throw QualityAuditError.scopeChanged }
-        startDownloads(for: titles, options: DownloadOptions(), existingFiles: .saveNewCopy,
+        let eligible = eligibleDownloads(titles, includesAudio: true)
+        guard !eligible.isEmpty else { throw IgnoredDownloadsError() }
+        startDownloads(for: eligible, options: DownloadOptions(), existingFiles: .saveNewCopy,
                        audioOptions: scope.client.options, forceRemoteAudio: true)
     }
 
@@ -1949,14 +2109,71 @@ final class WorkspaceModel {
         let allowed = Set(report.issues.filter(\.canRepair).map(\.id)).intersection(selection)
         let titles = books.filter { allowed.contains($0.id) && $0.isDownloadable }
         guard !titles.isEmpty else { throw ArchiveVerificationError.archiveChanged }
+        let eligible = eligibleDownloads(titles, includesAudio: true)
+        guard !eligible.isEmpty else { throw IgnoredDownloadsError() }
         var options = DownloadOptions()
         options.convert = downloadOptions.convert
         options.keepOriginal = downloadOptions.keepOriginal
-        startDownloads(for: titles, options: options, repairsArchive: true)
+        startDownloads(for: eligible, options: options, repairsArchive: true)
     }
 
     private func show(_ title: String, error: any Error) {
         notice = Notice(title: title, message: error.localizedDescription)
+    }
+
+    func exportPortableArchive(checksums: Bool) async throws -> Int {
+        guard let account = activeAccount, !isTransferring else { throw ArchiveVerificationError.archiveChanged }
+        let matches = Dictionary(books.map { ($0.id, localMatches.files(for: $0.id)) },
+                                 uniquingKeysWith: { first, _ in first })
+        return try await archive.exportPortableArchive(
+            books: books, account: archiveID(for: account), marketplace: account.marketplace.rawValue,
+            layout: layout, matches: matches, checksums: checksums
+        )
+    }
+
+    func readPortableArchive(in root: URL) async throws -> [PortableArchiveBook] {
+        try await archive.readPortableArchive(in: root)
+    }
+
+    func attachPortableArchive(_ books: [PortableArchiveBook], in root: URL) async throws -> Int {
+        guard let account = activeAccount, !isTransferring else { throw ArchiveVerificationError.archiveChanged }
+        guard books.contains(where: { $0.marketplace == account.marketplace.rawValue }) else {
+            throw PortableArchiveError.accountMarketplace
+        }
+        let attachedLayout = ArchiveLayout(root: root, template: folderTemplate, filenameStyle: filenameStyle,
+                                           filenameLength: filenameLength, naming: outputNaming)
+        let count = try await archive.attachPortableArchive(
+            books, account: archiveID(for: account), marketplace: account.marketplace.rawValue, layout: attachedLayout
+        )
+        try Task.checkCancellation()
+        guard activeAccountID == account.id, !isTransferring else { throw ArchiveVerificationError.archiveChanged }
+        outputDirectory = root
+        await recheckFiles()
+        return count
+    }
+
+    func portableBackupPlan(from backup: URL) async throws -> PortableArchivePlan {
+        guard !isTransferring else { throw ArchiveVerificationError.transfersRunning }
+        return try await archive.portableBackupPlan(
+            from: PortableArchive.normalizedRoot(backup), to: PortableArchive.normalizedRoot(outputDirectory)
+        )
+    }
+
+    func portablePlayerPlan(_ books: [AudibleBook], to destination: URL) async throws -> PortableArchivePlan {
+        guard let account = activeAccount else { throw ArchiveVerificationError.archiveChanged }
+        let matches = Dictionary(books.map { ($0.id, localMatches.files(for: $0.id)) },
+                                 uniquingKeysWith: { first, _ in first })
+        return try await archive.portablePlayerPlan(
+            books: books, account: archiveID(for: account), layout: layout, matches: matches,
+            destination: PortableArchive.normalizedRoot(destination)
+        )
+    }
+
+    func performPortableCopy(_ plan: PortableArchivePlan) async throws -> Int {
+        guard !isTransferring else { throw ArchiveVerificationError.transfersRunning }
+        let count = try await archive.performPortableCopy(plan)
+        await recheckFiles()
+        return count
     }
 
     func exportCue(for url: URL) async {

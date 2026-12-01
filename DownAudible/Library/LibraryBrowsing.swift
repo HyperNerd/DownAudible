@@ -178,8 +178,25 @@ struct LibraryFilters: Equatable, Codable, Sendable {
     var access: Access?
     var listening: Listening?
     var tag: String?
+    var visibility: Visibility?
 
-    var isEmpty: Bool { text.isEmpty && status == nil && access == nil && listening == nil && tag == nil }
+    var isEmpty: Bool { text.isEmpty && status == nil && access == nil && listening == nil && tag == nil && visibility == nil }
+
+    enum Visibility: String, Codable, CaseIterable, Identifiable, Sendable {
+        case hidden = "Hidden Titles"
+        case ignored = "Ignored Titles"
+        case all = "All Titles"
+
+        var id: Self { self }
+
+        var rule: LibraryTitlePreferences.Rule? {
+            switch self {
+            case .hidden: .hidden
+            case .ignored: .ignored
+            case .all: nil
+            }
+        }
+    }
 
     enum Access: String, Codable, CaseIterable, Identifiable, Sendable {
         case owned = "Indefinite Access", plus = "Audible Plus", other = "Other Titles", unknown = "Unknown"
@@ -224,6 +241,7 @@ struct LibraryFilters: Equatable, Codable, Sendable {
         if let access { values.append("Access \(access.rawValue)") }
         if let listening { values.append("Listening Progress \(listening.rawValue)") }
         if let tag { values.append("Tag “\(tag)”") }
+        if let visibility { values.append(visibility.rawValue) }
         return values
     }
 
@@ -233,21 +251,27 @@ struct LibraryFilters: Equatable, Codable, Sendable {
             && (listening.map { $0 == Listening.status(for: book) } ?? true)
     }
 
+    func includesTitle(_ book: AudibleBook, hasTitleRule: (LibraryTitlePreferences.Rule, AudibleBook) -> Bool) -> Bool {
+        if let rule = visibility?.rule { return hasTitleRule(rule, book) }
+        return visibility == .all || !hasTitleRule(.hidden, book)
+    }
+
     func rows(
         in books: [AudibleBook], search: String, excluding field: Field? = nil,
         statusFor: (AudibleBook) -> LibraryDownloadStatus, missingFiles: (AudibleBook) -> [URL] = { _ in [] },
-        tagsFor: (AudibleBook) -> [String] = { _ in [] }
+        tagsFor: (AudibleBook) -> [String] = { _ in [] },
+        hasTitleRule: (LibraryTitlePreferences.Rule, AudibleBook) -> Bool = { _, _ in false }
     ) -> [LibraryRow] {
         var filters = self
         if let field { filters[field] = nil }
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return books.compactMap { book in
-            guard filters.matches(book) else { return nil }
+            guard filters.includesTitle(book, hasTitleRule: hasTitleRule), filters.matches(book) else { return nil }
             if let tag = filters.tag,
                !tagsFor(book).contains(where: { $0.localizedCaseInsensitiveCompare(tag) == .orderedSame }) { return nil }
             let status = statusFor(book)
             guard filters.status.map({ $0 == status }) ?? true else { return nil }
-            let row = LibraryRow(book: book, status: status, missingFiles: missingFiles(book))
+            let row = LibraryRow(book: book, status: status, missingFiles: missingFiles(book), isIgnored: hasTitleRule(.ignored, book))
             return query.isEmpty || row.matches(query) ? row : nil
         }
     }
@@ -257,13 +281,17 @@ struct LibraryRow: Identifiable {
     let book: AudibleBook
     let status: LibraryDownloadStatus
     let missingFiles: [URL]
+    var isIgnored = false
 
     var id: String { book.id }
     var title: String { book.title }
     var authors: String { book.authors.isEmpty ? "—" : book.authors.formatted(.list(type: .and)) }
     var narrators: String { book.narrators.isEmpty ? "—" : book.narrators.formatted(.list(type: .and)) }
-    var statusLabel: String { status.displayName }
-    var statusSymbol: String { missingFiles.isEmpty ? status.systemImage : "exclamationmark.triangle" }
+    var statusLabel: String { isIgnored ? "Ignored" : status.displayName }
+    var statusSymbol: String {
+        if !missingFiles.isEmpty { return "exclamationmark.triangle" }
+        return isIgnored ? "minus.circle" : status.systemImage
+    }
     private var missingFilesDescription: String {
         switch missingFiles.count {
         case 0: ""
@@ -272,11 +300,13 @@ struct LibraryRow: Identifiable {
         }
     }
     var statusDetails: String {
-        guard !missingFiles.isEmpty else { return statusLabel }
-        return "\(missingFilesDescription). \(missingFiles.map(\.lastPathComponent).formatted(.list(type: .and)))"
+        let ignoredExplanation = isIgnored ? "New audio downloads are ignored. \(status.displayName)." : nil
+        let missing = missingFiles.isEmpty ? nil : "\(missingFilesDescription). \(missingFiles.map(\.lastPathComponent).formatted(.list(type: .and)))"
+        let details = [ignoredExplanation, missing].compactMap { $0 }.joined(separator: " ")
+        return details.isEmpty ? statusLabel : details
     }
     var spokenStatus: String {
-        missingFiles.isEmpty ? statusLabel : "\(statusLabel). \(statusDetails)"
+        isIgnored || !missingFiles.isEmpty ? "\(statusLabel). \(statusDetails)" : statusLabel
     }
 
     func matches(_ query: String) -> Bool {

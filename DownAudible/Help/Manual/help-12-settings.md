@@ -4,7 +4,7 @@ Choose **DownAudible > Settings…** or press Command–Comma. Open this chapter
 
 ## General
 
-![General settings with automatic update options, Check for Updates, and Show Tooltips.](images/settings-general.png)
+![General settings with automatic update options, Show Tooltips, and Reset Confirmations.](images/settings-general.png)
 
 | Setting | What it does |
 | --- | --- |
@@ -12,6 +12,7 @@ Choose **DownAudible > Settings…** or press Command–Comma. Open this chapter
 | Install updates automatically | Downloads updates in the background and installs them when you quit DownAudible. Turn on automatic checking to use it. |
 | Check for Updates… | Looks for a new release now. |
 | Show Tooltips | Shows short descriptions when you point to supported controls. On by default. |
+| Reset Confirmations | Restores the prompts for **Hide Book** and **Ignore Downloads** after you choose **Don’t ask again**. |
 
 ## Accounts
 

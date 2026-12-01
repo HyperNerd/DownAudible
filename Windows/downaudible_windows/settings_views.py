@@ -9,6 +9,7 @@ from wx.lib.wordwrap import wordwrap
 
 from .archive import ArchiveLayout
 from .audiobookshelf_views import ShelfSettings
+from .library_catalog import SKIP_CONFIRMATIONS
 from .media import SAMPLE_RATES, ConversionOptions
 from .notification_sounds import import_notification_sound
 from .pacing import MAX_LIMIT, DownloadLimit
@@ -275,6 +276,13 @@ class SettingsPage(Form):
         self.check(self.settings, "show_help_tags", "Show Tooltips").SetToolTip(
             "Show descriptions when you point to DownAudible controls."
         )
+        def reset_confirmations():
+            self.frame.guard(self.frame.library.reset_book_rule_confirmations)
+            reset.Enable(bool(self.settings.get(SKIP_CONFIRMATIONS)))
+
+        reset = self.button("Reset Confirmations", reset_confirmations)
+        reset.SetToolTip("Ask again before hiding titles or ignoring their downloads.")
+        reset.Enable(bool(self.settings.get(SKIP_CONFIRMATIONS)))
 
     def accounts(self):
         self.heading("Audible Accounts")

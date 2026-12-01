@@ -204,6 +204,13 @@ class BatchQueue:
             return batch["id"], {job["book"]["asin"] for job in batch["jobs"]
                                   if job["kind"] == "Download" and job.get("account_id") == account}
 
+    def download_addition_audio(self, batch_id):
+        with self.lock:
+            batch = self.state["current"]
+            if batch and batch["id"] == batch_id and batch["jobs"]:
+                return batch["jobs"][0]["options"].get("downloadAudio", True)
+            return None
+
     def submit(self, jobs, settings, *, add=False, expected_batch=None):
         with self.lock:
             if self.closing:

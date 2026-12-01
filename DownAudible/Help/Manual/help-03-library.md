@@ -12,7 +12,7 @@ Drag a column header left or right to move that column. DownAudible remembers th
 
 Choose **Filter Library** in the toolbar or **View > Filter Library** to narrow the table by title, author, series, narrator, genre, language, release year, or download status. You can apply several filters together. Choose the same field again to edit it or choose **Remove Filter**. Under **Download Status**, choose **Any Status** to remove that filter. Choose **Clear Filters** to start over. Filters clear when you switch accounts, sign out, or quit DownAudible.
 
-![Filter Library menu showing book details, Download Status, Access, Listening Progress, Tags, and Saved Views.](images/library-filter-menu.png)
+![Filter Library menu showing book details, Download Status, Visibility, Tags, and Saved Views.](images/library-filter-menu.png)
 
 Press Shift–Command–S to open the sort menu or Shift–Command–F to open the filter menu. Use the arrow keys and Return to choose an item. Use Option–Shift–Command–S to reverse the current sort or Option–Shift–Command–F to clear the filters.
 
@@ -36,9 +36,9 @@ Press Command–F to search by title, author, narrator, series, or ASIN. Search 
 
 Use **Audiobooks > Library > Refresh Library** to fetch changes. If the library can’t load, read the error in the library and choose **Retry**. In **Settings > Library**, choose whether to show podcast series or individual episodes, set a purchase date range, and set **Library titles per request**. DownAudible loads all matching titles in batches. Refresh after changing these options. [Library settings](help-12-settings.md#library)
 
-**Last refreshed** shows when DownAudible last loaded the library. The last-saved list remains available if a refresh fails while your profile is connected. Open **Library Actions > Library Changes…** to see titles that were added, removed, or updated since the previous successful refresh with the same library settings.
+**Last refreshed** shows when DownAudible last loaded the library. The last-saved list remains available if a refresh fails while your profile is connected. Open **Library Actions > Library Changes…** to see titles that were added, removed, or updated since the previous successful refresh with the same library settings. [Back up new titles](help-04-downloads.md#back-up-new-titles)
 
-![Library Changes showing titles added and removed since the previous refresh.](images/library-changes.png)
+![Library Changes showing added and removed titles and the Download New Titles button.](images/library-changes.png)
 
 Choose **All Accounts…** from the Audible Accounts menu to search the saved libraries together. Each row shows its account and marketplace. Select a result and choose **Open Account** before working with its files or starting a download. Use **Refresh All Accounts** to fetch changes across signed-in profiles, or turn on **Refresh libraries automatically** in **Settings > Library** to check every 30 minutes when DownAudible is open and transfers are idle.
 
@@ -46,7 +46,23 @@ Choose **All Accounts…** from the Audible Accounts menu to search the saved li
 
 **Audiobooks > Library > Export Library** saves the loaded library as JSON, CSV, TSV, or an Excel workbook (`.xlsx`). Choose **Export Visible Results** there or in the **Library Actions** toolbar menu to export the books shown by your search and filters in their current order.
 
-![Library Actions menu with folder matching, archive repair, and Export Visible Results commands.](images/library-actions.png)
+![Library Actions menu with folder matching and Export Visible Results.](images/library-actions.png)
+
+## Hide titles or ignore downloads
+
+Select one or more books and Control-click the selection. The same commands are available under **Audiobooks > Library > Selected Books**. When an action applies to several books, its name gives the number, for example **Hide 3 Books**.
+
+Choose **Hide Book** to remove a title from the default view. Hidden books stay eligible for whole-library downloads. Choose **Filter Library > Visibility > Hidden Titles** and click **Unhide** beside a book to show it in the library again. For several books, select them and choose **Unhide Selected** above the table or use the numbered **Unhide** command in the book menus.
+
+![Hidden Titles filter showing Unhide beside two books and Unhide Selected above the table.](images/library-hidden-titles.png)
+
+Tick **Ignore Downloads** for one book or **Ignore** followed by the number of books for a selection. Their **Download Status** displays **Ignored**. A title can be hidden and ignored at the same time. Untick the menu item to include the books in future audio downloads. You can also choose **Filter Library > Visibility > Ignored Titles** and click **Include** beside a book, or select several books and click **Include Selected** above the table.
+
+![Ignored Titles filter showing Ignored in Download Status and Include beside each book.](images/library-ignored-titles.png)
+
+Select **Don’t ask again** in a confirmation to skip that prompt in future. Choose **Settings > General > Reset Confirmations** to restore both prompts.
+
+![Hide Book confirmation naming the book, with Don’t ask again and Cancel.](images/library-title-confirmation.png)
 
 ## Export to Goodreads
 
@@ -62,9 +78,9 @@ The status bar at the bottom of the Library shows the number of books, how many 
 
 ![Library status bar showing six audiobooks, one selected, and three to download.](images/library-status-bar.png)
 
-Choose **View > Library Status**, or click the info button in the status bar, to see a breakdown for the active account. Select **To Download**, **Downloaded**, **Matched**, or **Unavailable** to see the titles in that group. The table shows each book’s local audio status and whether Audible offers it for download. Queued and running audio transfers are shown while a batch is active.
+Choose **View > Library Status**, or click the info button in the status bar, to see a breakdown for the active account. Select **To Download**, **Ignored**, **Downloaded**, **Matched**, or **Unavailable** to see the titles in that group. The table shows each book’s local audio status and whether Audible offers it for download. Queued and running audio transfers are shown while a batch is active.
 
-![Library Status with All Audiobooks selected and six demo titles listed by local audio status and Audible availability.](images/library-status.png)
+![Library Status with All Audiobooks selected, an Ignored category, and six demo titles listed by local audio status and Audible availability.](images/library-status.png)
 
 The count covers the loaded library, including any filters from **Settings > Library**. View Wish List entries separately in **Audiobooks > Audible Tools… > Wish List**.
 
@@ -76,7 +92,7 @@ Choose **Match Existing Folder…** from the **Library Actions** toolbar menu an
 
 DownAudible compares Audible identifiers, tags, filenames, and title and author folders. It also checks the book’s length when available. Control-click a book and choose **Match to Audio Files…** when the match is ambiguous or the book is split into parts or chapters. For a split book, select its files together.
 
-![Demo book contextual menu highlighting Edit Book and Match to Audio Files.](images/library-book-menu.png)
+![Demo book contextual menu showing Edit Book, Match to Audio Files, Hide Book, and a tick beside Ignore Downloads.](images/library-book-menu.png)
 
 Use **Rescan Matched Folder** after putting more books in the folder. **Show Matched Folder in Finder** opens it. **Stop Matching This Folder** clears the automatic links to that folder. To change a single book, use **Change Matched Files…** or **Remove File Match** in its contextual menu.
 
@@ -88,7 +104,7 @@ Control-click one book and choose **Edit Book…** to preview its audio and choo
 
 ## Downloads and missing files
 
-The **Download Status** column shows six states. **Downloaded** means at least one complete audio copy is in the archive. **Matched** means DownAudible can read the source you linked. **Incomplete** means part of the transfer is saved. **Files missing** means a recorded copy went away. **Not downloaded** means the book has yet to be saved. **Unavailable** means Audible is withholding the download.
+In the **Download Status** column, **Downloaded** means at least one complete audio copy is in the archive. **Matched** means DownAudible can read the source you linked. **Incomplete** means part of the transfer is saved. **Files missing** means a recorded copy went away. **Not downloaded** means the book has yet to be saved. **Unavailable** means Audible is withholding the download. **Ignored** means DownAudible skips the book for new audio downloads.
 
 ![Library table with demo books and their download status.](images/library.png)
 
@@ -96,7 +112,7 @@ After moving or deleting a file, choose **Audiobooks > Library > Recheck Saved F
 
 Choose **Verify and Repair Archive…** from **Audiobooks > Library** for a deeper check of saved books. See [Naming and Folders](help-06-files.md) for how to check and repair the archive.
 
-**Download Missing** queues eligible books whose audio is missing, incomplete, or unsaved. **Download Entire Library** queues all titles in the loaded library. Both commands cover the whole loaded library while you search or filter the table. **Download Visible Results…** queues just the visible books. Choose **Download Selected** to queue just the selected titles. Review the number of books and confirm before starting a bulk download. Use a **Download As…** command to review what to save as well as the number of titles.
+**Download Missing** queues eligible books whose audio is missing, incomplete, or unsaved. **Download Entire Library** queues all eligible titles in the loaded library. Both commands cover the whole loaded library while you search or filter the table. **Download Visible Results…** queues just the visible books. Choose **Download Selected** to queue just the selected titles. Review the number of books and confirm before starting a bulk download. Use a **Download As…** command to review what to save as well as the number of titles.
 
 ![Library Download menu with commands for selected books, missing books, and the entire library.](images/download-menu.png)
 
