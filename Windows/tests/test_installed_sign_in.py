@@ -141,6 +141,30 @@ class InstalledSignInTests(unittest.TestCase):
         self.dialog.sign_in()
         self.verify_session("browser")
 
+    def test_browser_address_scrolls_into_view_in_a_short_dialog(self):
+        dialog = self.dialog
+        body = dialog.dialog_layout.body
+        dialog.SetSize(dialog.FromDIP((500, 250)))
+        self.wait_until(lambda: body.GetVirtualSize().height > body.GetClientSize().height)
+
+        def address_in_view():
+            viewport_top = body.ClientToScreen((0, 0)).y
+            viewport_bottom = viewport_top + body.GetClientSize().height
+            address = dialog.redirect.GetScreenRect()
+            return viewport_top <= address.top and address.bottom < viewport_bottom
+
+        self.assertFalse(address_in_view())
+        self.assertFalse(dialog.redirect.IsEnabled())
+        with patch.object(self.dialogs, "open_browser", return_value=True) as opened:
+            dialog.open_browser()
+            self.wait_until(lambda: opened.called and dialog.redirect.IsEnabled()
+                            and dialog.redirect.HasFocus() and address_in_view())
+
+        cancel = dialog.FindWindow(dialog.GetEscapeId())
+        window = dialog.GetScreenRect()
+        self.assertTrue(window.Contains(cancel.GetScreenRect()))
+        self.assertTrue(window.Contains(dialog.submit.GetScreenRect()))
+
     def test_credentials_otp_and_library_load_save_an_account(self):
         original_show = self.dialogs.VerificationDialog.ShowModal
         verification_prompts = []

@@ -13,6 +13,7 @@ import wx
 
 from .audible import MARKETPLACES, AudibleError, write_atomic
 from .audible_dialogs import accessible_name, add_field, button, run_async, show_error
+from .dialog_layout import place_window
 from .media import MediaCancelled, MediaError, MediaTools
 from .spreadsheet import workbook_data
 
@@ -106,7 +107,7 @@ def _table(owner, columns, name, *, select_many=False):
     ctrl = wx.ListCtrl(owner, style=style, name=name)
     accessible_name(ctrl, name)
     for index, (label, width) in enumerate(columns):
-        ctrl.InsertColumn(index, label, width=width)
+        ctrl.InsertColumn(index, label, width=ctrl.FromDIP(width))
     return ctrl
 
 
@@ -128,8 +129,7 @@ class _ReportDialog(wx.Dialog):
         self.closed = threading.Event()
         self.box = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(self.box)
-        self.SetMinSize((width - 45, height - 40))
-        self.SetSize((width, height))
+        place_window(self, (width, height), (width - 45, height - 40))
         self.Bind(wx.EVT_WINDOW_DESTROY, self._destroyed)
 
     def _destroyed(self, event):
@@ -142,16 +142,16 @@ class _ReportDialog(wx.Dialog):
         pass
 
     def add(self, element, proportion=0, flags=wx.EXPAND):
-        self.box.Add(element, proportion, flags | wx.LEFT | wx.RIGHT | wx.TOP, 12)
+        self.box.Add(element, proportion, flags | wx.LEFT | wx.RIGHT | wx.TOP, self.FromDIP(12))
 
     def footer(self, *actions):
-        row = wx.BoxSizer(wx.HORIZONTAL)
+        row = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
         for action in actions:
-            row.Add(action, 0, wx.RIGHT, 8)
+            row.Add(action, 0, wx.RIGHT, self.FromDIP(8))
         row.AddStretchSpacer()
         close = wx.Button(self, wx.ID_CANCEL, label="Close")
         row.Add(close)
-        self.box.Add(row, 0, wx.EXPAND | wx.ALL, 12)
+        self.box.Add(row, 0, wx.EXPAND | wx.ALL, self.FromDIP(12))
         self.SetEscapeId(wx.ID_CANCEL)
 
 
@@ -227,23 +227,26 @@ class ListeningStatisticsDialog(_ReportDialog):
         accessible_name(self.account, "Audible account")
         add_field(year_form, self, "Audible account", self.account)
         self.account.Bind(wx.EVT_CHOICE, self.account_changed)
-        self.start_year = wx.SpinCtrl(self, min=1997, max=date.today().year, initial=2010, size=(96, -1), name="Start year")
+        self.start_year = wx.SpinCtrl(self, min=1997, max=date.today().year, initial=2010,
+                                      size=self.FromDIP((96, -1)), name="Start year")
         add_field(year_form, self, "Start year", self.start_year)
         self.add(year_form)
         self.load_button = button(self, "Load Statistics", self.load)
         self.cancel_button = button(self, "Cancel Loading", self.cancel_work)
         self.cancel_button.Disable()
-        action_row = wx.BoxSizer(wx.HORIZONTAL)
-        action_row.Add(self.load_button, 0, wx.RIGHT, 8)
+        action_row = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
+        action_row.Add(self.load_button, 0, wx.RIGHT, self.FromDIP(8))
         action_row.Add(self.cancel_button)
         self.add(action_row)
-        filter_row = wx.BoxSizer(wx.HORIZONTAL)
+        filter_row = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
         self.year = wx.Choice(self, choices=["All years"], name="Year")
         self.month = wx.Choice(self, choices=["All months", *calendar.month_name[1:]], name="Month")
         for control, name in ((self.year, "Year"), (self.month, "Month")):
+            pair = wx.BoxSizer(wx.HORIZONTAL)
             caption = wx.StaticText(self, label=name)
-            filter_row.Add(caption, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-            filter_row.Add(control, 0, wx.RIGHT, 12)
+            pair.Add(caption, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(8))
+            pair.Add(control, 0)
+            filter_row.Add(pair, 0, wx.RIGHT, self.FromDIP(12))
             control.SetSelection(0)
             accessible_name(control, name)
             control.Bind(wx.EVT_CHOICE, lambda _event: self.render())

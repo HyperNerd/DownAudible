@@ -23,6 +23,7 @@ from .media import (
 )
 from .report_list import report_list
 from .settings_views import save_settings_changes
+from .workspace_layout import WorkspacePanel
 from .state import api_options
 
 AUDIO_WILDCARD = 'Audio files (*.aax;*.aaxc;*.aa;*.m4b;*.m4a;*.mp3)|*.aax;*.aaxc;*.aa;*.m4b;*.m4a;*.mp3|All files (*.*)|*.*'
@@ -63,10 +64,10 @@ def _local_book_inputs(items):
     return paths, metadata
 
 
-def _button(parent, sizer, label, callback):
+def _button(parent, sizer, label, callback, *, flags=wx.RIGHT):
     button = wx.Button(parent, label=label)
     button.Bind(wx.EVT_BUTTON, lambda _event: callback())
-    sizer.Add(button, 0, wx.RIGHT, parent.FromDIP(6))
+    sizer.Add(button, 0, flags, parent.FromDIP(6))
     return button
 
 
@@ -125,7 +126,7 @@ class _DropTarget(wx.FileDropTarget):
         return True
 
 
-class ConverterPanel(wx.Panel):
+class ConverterPanel(WorkspacePanel):
     def __init__(self, parent, frame):
         super().__init__(parent, name='Convert Files')
         self.frame = frame
@@ -135,22 +136,25 @@ class ConverterPanel(wx.Panel):
         self.sort_descending = False
         self.rebuilding = False
         layout = wx.BoxSizer(wx.VERTICAL)
-        toolbar = wx.BoxSizer(wx.HORIZONTAL)
-        self.files_button = _button(self, toolbar, 'Add &Files…', self.add_files)
-        self.folder_button = _button(self, toolbar, 'Add F&older…', self.add_folder)
-        self.remove_button = _button(self, toolbar, '&Remove from List', self.remove)
-        self.clear_button = _button(self, toolbar, 'C&lear List', self.clear)
-        self.edit_button = _button(self, toolbar, '&Edit Book…', self.edit)
+        toolbar = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
+        flags = wx.RIGHT | wx.BOTTOM
+        self.files_button = _button(self, toolbar, 'Add &Files…', self.add_files, flags=flags)
+        self.folder_button = _button(self, toolbar, 'Add F&older…', self.add_folder, flags=flags)
+        self.remove_button = _button(self, toolbar, '&Remove from List', self.remove, flags=flags)
+        self.clear_button = _button(self, toolbar, 'C&lear List', self.clear, flags=flags)
+        self.edit_button = _button(self, toolbar, '&Edit Book…', self.edit, flags=flags)
         self.files_button.SetToolTip('Add audiobook files from your computer to the conversion list.')
         self.folder_button.SetToolTip('Find audiobook files in a folder and its subfolders.')
         self.remove_button.SetToolTip('Remove the selected rows from the conversion list.')
         self.clear_button.SetToolTip('Clear the conversion list.')
         self.edit_button.SetToolTip('Preview and choose which sections to keep in a new M4B.')
-        layout.Add(toolbar, 0, wx.EXPAND | wx.ALL, self.FromDIP(12))
+        layout.Add(toolbar, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, self.FromDIP(12))
+        layout.AddSpacer(self.FromDIP(6))
 
         self.list = report_list(self, 'Audio files', (
             ('Title', 190), ('Author', 140), ('Format', 72), ('Duration', 82), ('Source', 180),
         ), fill=4, style=wx.LC_HRULES)
+        self.list.SetMinSize(self.FromDIP((100, 100)))
         self.list.SetDropTarget(_DropTarget(self.add_paths))
         self.list.Bind(wx.EVT_LIST_ITEM_SELECTED, self.refresh_actions)
         self.list.Bind(wx.EVT_LIST_ITEM_DESELECTED, self.refresh_actions)
@@ -166,6 +170,7 @@ class ConverterPanel(wx.Panel):
         target_label = wx.StaticText(self, label='Destination')
         self.destination = wx.TextCtrl(self, value=str(frame.settings.get('archive_root') or ''),
                                        style=wx.TE_READONLY, name='Destination folder')
+        self.destination.SetMinSize((self.FromDIP(100), -1))
         fields.Add(target_label, 0, wx.ALIGN_CENTER_VERTICAL)
         fields.Add(self.destination, 1, wx.EXPAND)
         choose = wx.Button(self, label='&Choose…')
@@ -197,11 +202,10 @@ class ConverterPanel(wx.Panel):
         actions = wx.BoxSizer(wx.HORIZONTAL)
         actions.AddStretchSpacer()
         self.convert_button = _button(self, actions, '&Convert Selected', self.convert_selection)
-        self.convert_button.SetMinSize(self.convert_button.GetBestSize())
         self.convert_button.SetToolTip('Add the selected audio files to the conversion queue.')
         _button(self, actions, 'Help', lambda: frame.show_help('conversion'))
         layout.Add(actions, 0, wx.EXPAND | wx.ALL, self.FromDIP(12))
-        self.SetSizer(layout)
+        self.set_content(layout)
         self.refresh_actions()
 
     def activate(self):

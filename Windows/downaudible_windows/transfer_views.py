@@ -12,6 +12,7 @@ from .media import AUDIO_FORMATS, valid_activation_bytes
 from .queue import RETRYABLE, accepts_activation_bytes
 from .report_list import report_list
 from .settings_views import DOWNLOAD_CHOICES, Form, labeled, place_dialog
+from .workspace_layout import WorkspacePanel
 from .state import OPEN_AFTER_SAVING, native_folder_template
 
 
@@ -147,7 +148,7 @@ class DownloadDialog(wx.Dialog):
             self.EndModal(wx.ID_OK)
 
 
-class TransfersPanel(wx.Panel):
+class TransfersPanel(WorkspacePanel):
     def __init__(self, parent, frame):
         super().__init__(parent)
         self.frame = frame
@@ -155,7 +156,6 @@ class TransfersPanel(wx.Panel):
         self.rows = []
         self.active_batch = None
         self.layout = wx.BoxSizer(wx.VERTICAL)
-        self.SetSizer(self.layout)
 
         title = wx.StaticText(self, label="Downloads")
         title.SetFont(title.GetFont().Scale(1.4).Bold())
@@ -163,26 +163,30 @@ class TransfersPanel(wx.Panel):
         gap = self.FromDIP(8)
         self.layout.Add(title, 0, wx.LEFT | wx.TOP, margin)
 
-        toolbar = wx.BoxSizer(wx.HORIZONTAL)
-        toolbar.Add(wx.StaticText(self, label="Show"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
+        toolbar = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
+        batch = wx.BoxSizer(wx.HORIZONTAL)
+        batch.Add(wx.StaticText(self, label="Show"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
         self.show = wx.Choice(self)
         self.show.SetName("Show batch")
         self.show.Bind(wx.EVT_CHOICE, self._batch_selected)
-        toolbar.Add(self.show, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
+        batch.Add(self.show, 1, wx.ALIGN_CENTER_VERTICAL)
+        toolbar.Add(batch, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT | wx.BOTTOM, gap)
         self.actions = wx.Button(self, label="Download &Actions")
         self.actions.Bind(wx.EVT_BUTTON, lambda event: self.show_actions())
-        toolbar.Add(self.actions, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
+        toolbar.Add(self.actions, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT | wx.BOTTOM, gap)
         self.cancel_button = self._button(toolbar, "Cancel Batch", lambda: self.frame.queue.cancel())
         self.retry_button = self._button(toolbar, "Retry Incomplete", lambda: self.retry())
         self.show.SetToolTip("Choose the current transfer batch or an earlier batch.")
         self.actions.SetToolTip("Open commands for the selected transfers and saved files.")
         self.cancel_button.SetToolTip("Stop the current batch and keep its saved progress for a retry.")
         self.retry_button.SetToolTip("Retry failed or interrupted jobs in the displayed batch.")
-        self.layout.Add(toolbar, 0, wx.EXPAND | wx.ALL, margin)
+        self.layout.Add(toolbar, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, margin)
+        self.layout.AddSpacer(self.FromDIP(4))
 
         self.list = report_list(self, "Transfers", (
             ("Title", 165), ("Job", 85), ("Status", 105), ("Progress", 80), ("Details", 215),
         ), fill=4, style=wx.LC_HRULES)
+        self.list.SetMinSize(self.FromDIP((100, 100)))
         self.list.Bind(wx.EVT_LIST_ITEM_RIGHT_CLICK, self._right_click)
         self.list.Bind(wx.EVT_CONTEXT_MENU, self._keyboard_context)
         self.list.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda event: self.reveal())
@@ -193,11 +197,12 @@ class TransfersPanel(wx.Panel):
         self.layout.Add(self.gauge, 0, wx.EXPAND | wx.TOP | wx.LEFT | wx.RIGHT, margin)
         self.summary = wx.StaticText(self, label="No transfers yet.")
         self.layout.Add(self.summary, 0, wx.ALL, margin)
+        self.set_content(self.layout)
 
     def _button(self, toolbar, label, callback):
         button = wx.Button(self, label=label)
         button.Bind(wx.EVT_BUTTON, lambda event: self.frame.guard(callback))
-        toolbar.Add(button, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(8))
+        toolbar.Add(button, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT | wx.BOTTOM, self.FromDIP(8))
         return button
 
     def refresh(self, state=None):

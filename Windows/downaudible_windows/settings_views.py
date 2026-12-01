@@ -103,8 +103,9 @@ def save_settings_changes(frame):
 
 class Form(wx.ScrolledWindow):
     def __init__(self, parent, *, bordered=False):
-        super().__init__(parent, style=wx.VSCROLL | (wx.BORDER_SIMPLE if bordered else wx.BORDER_NONE))
-        self.SetScrollRate(0, self.FromDIP(16))
+        border = wx.BORDER_SIMPLE if bordered else wx.BORDER_NONE
+        super().__init__(parent, style=wx.HSCROLL | wx.VSCROLL | wx.TAB_TRAVERSAL | border)
+        self.SetScrollRate(self.FromDIP(16), self.FromDIP(16))
         self.layout = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(self.layout)
         self.bindings = []
@@ -134,7 +135,7 @@ class Form(wx.ScrolledWindow):
     def row(self, name, control, *trailing, expand=True, accessible_label=None):
         label = name.GetLabel()
         row = wx.BoxSizer(wx.HORIZONTAL)
-        fields = wx.BoxSizer(wx.HORIZONTAL)
+        fields = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
         label_item = row.Add(name, 0, wx.ALIGN_CENTER_VERTICAL)
         field_item = row.Add(fields, 1, wx.ALIGN_CENTER_VERTICAL)
         fields.Add(labeled(control, accessible_label or label), int(expand), wx.ALIGN_CENTER_VERTICAL)
@@ -217,9 +218,7 @@ class Form(wx.ScrolledWindow):
         event.Skip()
 
     def fit_rows(self):
-        width = self.GetClientSize().width - 2 * self.inset
-        if width < self.FromDIP(100):
-            width = self.FromDIP(600)
+        width = max(self.FromDIP(100), self.GetClientSize().width - 2 * self.inset)
         if width == self.content_width:
             return
         self.content_width = width
@@ -705,16 +704,15 @@ class SetupDialog(wx.Dialog):
         self.index = index
         self.history = [-1] if index >= 0 else []
         self.panel = None
-        self.intro = None
+        self.heading = None
         self.layout = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(self.layout)
-        self.Bind(wx.EVT_SIZE, self.resize_intro)
+        self.Bind(wx.EVT_SIZE, self.resize_heading)
         self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
         place_dialog(self, frame, (700, 520), (460, 300))
         self.configure()
 
     def configure(self):
-        self.intro = None
         self.layout.Clear(delete_windows=True)
         if self.index in range(len(PAGES)):
             label = f"{PAGES[self.index]}  (Step {self.index + 1} of {len(PAGES)})"
@@ -727,39 +725,57 @@ class SetupDialog(wx.Dialog):
                 "You can adjust these choices at any time in Settings."
                 if self.index < 0 else "Open DownAudible, or read the guide from Help > DownAudible Help."
             )
-            note = wx.StaticText(self, label=message)
-            self.intro = (note, message)
-            self.wrap_intro()
-            body = wx.BoxSizer(wx.VERTICAL)
-            body.Add(note, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, self.FromDIP(8))
-        heading = wx.StaticText(self, label=label)
+            # Only the interactive Setup pages need a panel in the tab order.
+            body = wx.ScrolledCanvas(self, style=wx.VSCROLL | wx.BORDER_NONE)
+            body.DisableFocusFromKeyboard()
+            body.SetMinSize((1, 1))
+            body.SetScrollRate(0, self.FromDIP(16))
+            note = wx.StaticText(body, label=message)
+            inset = self.FromDIP(8)
+            text = wx.BoxSizer(wx.VERTICAL)
+            text.Add(note, 0, wx.EXPAND | wx.ALL, inset)
+            body.SetSizer(text)
+
+            def resize_note(event):
+                width = max(1, body.GetClientSize().width - 2 * inset)
+                wrap_text(note, message, width)
+                body.FitInside()
+                event.Skip()
+
+            body.Bind(wx.EVT_SIZE, resize_note)
+        heading = wx.StaticText(self)
+        self.heading = (heading, label)
         heading.SetFont(heading.GetFont().Scale(1.4).Bold())
-        self.layout.Add(heading, 0, wx.ALL, self.FromDIP(16))
+        self.wrap_heading()
+        self.layout.Add(heading, 0, wx.EXPAND | wx.ALL, self.FromDIP(16))
         self.layout.Add(body, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, self.FromDIP(8))
-        row = wx.BoxSizer(wx.HORIZONTAL)
+        row = wx.WrapSizer(wx.HORIZONTAL, 0)
+        gap = self.FromDIP(8)
         if self.index > -1:
             back = wx.Button(self, label="Back")
             back.Bind(wx.EVT_BUTTON, lambda event: self.move(-1))
-            row.Add(back)
+            row.Add(back, 0, wx.BOTTOM, gap)
         row.AddStretchSpacer()
         secondary = wx.Button(self, label="Skip Setup" if self.index == -1 else
                               "View DownAudible Help" if self.index == len(PAGES) else "Skip Configuration")
         secondary.Bind(wx.EVT_BUTTON, lambda event: self.finish(help_requested=True)
                        if self.index == len(PAGES) else self.move(len(PAGES) - self.index))
-        row.Add(secondary, 0, wx.RIGHT, self.FromDIP(8))
+        row.Add(secondary, 0, wx.RIGHT | wx.BOTTOM, gap)
         label = "Open DownAudible" if self.index == len(PAGES) else "Continue"
         if self.index == PAGES.index("Accounts") and not self.frame.library.signed_in:
             label = "Continue Without an Account"
         primary = wx.Button(self, label=label)
         primary.SetDefault()
         primary.Bind(wx.EVT_BUTTON, lambda event: self.finish() if self.index == len(PAGES) else self.move(1))
-        row.Add(primary)
-        self.layout.Add(row, 0, wx.EXPAND | wx.ALL, self.FromDIP(14))
+        row.Add(primary, 0, wx.BOTTOM, gap)
+        self.layout.Add(row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, self.FromDIP(14))
+        self.layout.AddSpacer(self.FromDIP(6))
         self.Layout()
         primary.SetFocus()
 
-    def resize_intro(self, event):
-        self.wrap_intro()
+    def resize_heading(self, event):
+        self.wrap_heading()
+        self.Layout()
         event.Skip()
 
     def on_key(self, event):
@@ -776,12 +792,11 @@ class SetupDialog(wx.Dialog):
                 return
         event.Skip()
 
-    def wrap_intro(self):
-        if self.intro is not None:
-            label, message = self.intro
+    def wrap_heading(self):
+        if self.heading is not None:
+            label, message = self.heading
             width = max(self.FromDIP(32), self.GetClientSize().width - self.FromDIP(32))
             wrap_text(label, message, width)
-            self.Layout()
 
     def move(self, step):
         try:

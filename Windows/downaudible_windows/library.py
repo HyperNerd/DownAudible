@@ -26,6 +26,7 @@ from .audible_dialogs import (
     show_error,
 )
 from .cue import supports_cue
+from .dialog_layout import place_window
 from .library_catalog import (
     ACCESS,
     PROGRESS,
@@ -41,8 +42,10 @@ from .library_catalog import (
 from .purchase_dates import purchase_date_options
 from .refusal import RetryAfter
 from .report_list import report_list
+from .settings_views import wrap_text
 from .spreadsheet import workbook_data
 from .state import DEFAULT_DOWNLOAD
+from .workspace_layout import WorkspacePanel
 
 FILTER_FIELDS = {
     "Title": "title", "Author": "authors", "Series": "series", "Narrator": "narrators",
@@ -289,7 +292,7 @@ class BookList(wx.ListCtrl):
         self.select_all_action = select_all_action or self.select_all
         self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
         for index, (title, _, width) in enumerate(columns):
-            self.InsertColumn(index, title, width=width)
+            self.InsertColumn(index, title, width=self.FromDIP(width))
 
     def set_books(self, books, status_for):
         rows = list(books)
@@ -431,7 +434,7 @@ class LibraryFilterDialog(wx.Dialog):
         self.EndModal(wx.ID_OK)
 
 
-class LibraryPanel(wx.Panel):
+class LibraryPanel(WorkspacePanel):
     def __init__(self, parent, frame):
         super().__init__(parent, name="Library")
         self.frame = frame
@@ -448,6 +451,7 @@ class LibraryPanel(wx.Panel):
         self._missing_count = 0
         self._fetch_message = ""
         self._fetch_error = False
+        self._status_message = ""
         if frame.demo and not self.accounts:
             frame.settings["audible_accounts"] = [
                 {"id": "demo-account", "name": "Demo Account", "marketplace": "uk"},
@@ -458,13 +462,16 @@ class LibraryPanel(wx.Panel):
         self.restore_sort()
 
         top = wx.BoxSizer(wx.VERTICAL)
-        row = wx.BoxSizer(wx.HORIZONTAL)
+        gap = self.FromDIP(8)
+        row_gap = self.FromDIP(4)
+        toolbar_flags = wx.ALIGN_CENTER_VERTICAL | wx.RIGHT | wx.BOTTOM
+        row = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
         self.account = wx.Choice(self, name="Active Audible account")
         self.account.Bind(wx.EVT_CHOICE, self.account_changed)
-        row.Add(self.account, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        row.Add(button(self, "Accounts…", self.manage_accounts), 0, wx.RIGHT, 8)
+        row.Add(self.account, 0, toolbar_flags, row_gap)
+        row.Add(button(self, "Accounts…", self.manage_accounts), 0, toolbar_flags, row_gap)
         self.refresh_button = button(self, "Refresh Library", self.refresh)
-        row.Add(self.refresh_button, 0, wx.RIGHT, 8)
+        row.Add(self.refresh_button, 0, toolbar_flags, row_gap)
         self.search = wx.SearchCtrl(self, name="Find in Library", style=wx.TE_PROCESS_ENTER)
         accessible_name(self.search, "Find in Library")
         self.search.ShowCancelButton(True)
@@ -475,9 +482,9 @@ class LibraryPanel(wx.Panel):
         self.account.SetToolTip("Browse one saved Audible account or all accounts together.")
         self.refresh_button.SetToolTip("Load the latest titles in the current library view.")
         self.search.SetToolTip("Search titles, authors, narrators, series, and ASINs.")
-        row.Add(self.search, 1, wx.ALIGN_CENTER_VERTICAL)
-        top.Add(row, 0, wx.EXPAND | wx.ALL, 8)
-        actions = wx.BoxSizer(wx.HORIZONTAL)
+        row.Add(self.search, 1, wx.ALIGN_CENTER_VERTICAL | wx.BOTTOM, row_gap)
+        top.Add(row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, gap)
+        actions = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
         self.download_button = button(self, "Download Selected…", self.download_selection)
         self.missing_button = button(self, "Download Missing…", self.download_missing)
         self.sort_button = button(self, "Sort Library", self.show_sort)
@@ -489,29 +496,30 @@ class LibraryPanel(wx.Panel):
         self.filter_button.SetToolTip("Narrow the library by metadata, tags, access, listening progress, or download status.")
         self.actions_button.SetToolTip("Open library status, matching, export, and other library commands.")
         for control in (self.download_button, self.missing_button, self.sort_button, self.filter_button, self.actions_button):
-            actions.Add(control, 0, wx.RIGHT, 7)
-        top.Add(actions, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+            actions.Add(control, 0, toolbar_flags, row_gap)
+        top.Add(actions, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, gap)
         filter_row = wx.BoxSizer(wx.HORIZONTAL)
         self.filter_summary = wx.StaticText(self, style=wx.ST_NO_AUTORESIZE | wx.ST_ELLIPSIZE_END)
-        filter_row.Add(self.filter_summary, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        filter_row.Add(self.filter_summary, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
         self.clear_filter_button = button(self, "Clear Filters", self.clear_filters)
         filter_row.Add(self.clear_filter_button)
-        self.filter_row = top.Add(filter_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+        self.filter_row = top.Add(filter_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
         self.filter_row.Show(False)
         self.sign_in_panel = wx.Panel(self, name="Connect Audible account")
         welcome = wx.BoxSizer(wx.VERTICAL)
         heading = wx.StaticText(self.sign_in_panel, label="Your Audible Library")
         heading.SetFont(heading.GetFont().Scale(1.25).Bold())
         welcome.AddStretchSpacer()
-        welcome.Add(heading, 0, wx.ALIGN_CENTER | wx.BOTTOM, 8)
-        welcome.Add(wx.StaticText(self.sign_in_panel, label="Sign in to see your audiobooks and choose what to download."),
-                    0, wx.ALIGN_CENTER | wx.BOTTOM, 16)
+        welcome.Add(heading, 0, wx.ALIGN_CENTER | wx.BOTTOM, gap)
+        self.sign_in_message = "Sign in to see your audiobooks and choose what to download."
+        self.sign_in_note = wx.StaticText(self.sign_in_panel, label=self.sign_in_message, style=wx.ALIGN_CENTER)
+        welcome.Add(self.sign_in_note, 0, wx.EXPAND | wx.BOTTOM, self.FromDIP(16))
         self.connect_button = button(self.sign_in_panel, "Sign In…", self.reconnect)
-        welcome.Add(self.connect_button, 0, wx.ALIGN_CENTER | wx.BOTTOM, 6)
+        welcome.Add(self.connect_button, 0, wx.ALIGN_CENTER | wx.BOTTOM, self.FromDIP(6))
         welcome.Add(button(self.sign_in_panel, "Import Account…", self.import_account), 0, wx.ALIGN_CENTER)
         welcome.AddStretchSpacer()
         self.sign_in_panel.SetSizer(welcome)
-        top.Add(self.sign_in_panel, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        top.Add(self.sign_in_panel, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, gap)
         self.load_error_panel = wx.Panel(self)
         load_error = wx.BoxSizer(wx.VERTICAL)
         heading = wx.StaticText(self.load_error_panel, label="Could Not Load Library")
@@ -524,8 +532,9 @@ class LibraryPanel(wx.Panel):
             load_error.Add(control, 0, wx.ALIGN_CENTER | wx.ALL, self.FromDIP(8))
         load_error.AddStretchSpacer()
         self.load_error_panel.SetSizer(load_error)
-        top.Add(self.load_error_panel, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        top.Add(self.load_error_panel, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, gap)
         self.list = BookList(self, name="Audible Library", select_all_action=self.select_all)
+        self.list.SetMinSize(self.FromDIP((100, 100)))
         self.list.Bind(wx.EVT_LIST_COL_CLICK, self.column_clicked)
         self.list.Bind(wx.EVT_LIST_ITEM_SELECTED, lambda event: self.update_status())
         self.list.Bind(wx.EVT_LIST_ITEM_DESELECTED, lambda event: self.update_status())
@@ -536,10 +545,11 @@ class LibraryPanel(wx.Panel):
             if order:
                 self.list.SetColumnsOrder(order)
             self.list.Bind(wx.EVT_KILL_FOCUS, self.save_columns_on_focus)
-        top.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        top.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, gap)
         self.status = wx.StaticText(self, label=" ", name="Library status")
-        top.Add(self.status, 0, wx.EXPAND | wx.ALL, 8)
-        self.SetSizer(top)
+        top.Add(self.status, 0, wx.EXPAND | wx.ALL, gap)
+        self.set_content(top)
+        self.Bind(wx.EVT_SIZE, self.resize_messages)
         self.catalogue_timer = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, lambda _event: self.refresh(all_accounts=True, background=True), self.catalogue_timer)
         self.update_accounts()
@@ -928,15 +938,27 @@ class LibraryPanel(wx.Panel):
         failed = self.browsing and self._fetch_error and not self.books
         self.list.Show(self.browsing and not failed)
         self.load_error_panel.Show(failed)
-        if failed:
-            self.load_error.SetLabel(self._fetch_message)
-            self.load_error.Wrap(max(self.FromDIP(160), self.GetClientSize().width - self.FromDIP(40)))
-            self.retry_button.SetFocus()
         self.sign_in_panel.Show(not self.browsing)
+        self.update_filter_summary()
+        self.wrap_messages()
+        self.Layout()
+        if failed:
+            self.retry_button.SetFocus()
         if not self.browsing:
             self.connect_button.SetFocus()
-        self.update_filter_summary()
-        self.Layout()
+
+    def resize_messages(self, event):
+        self.wrap_messages()
+        event.Skip()
+
+    def wrap_messages(self):
+        width = max(1, self.GetClientSize().width - self.FromDIP(40))
+        if self.sign_in_panel.IsShown():
+            wrap_text(self.sign_in_note, self.sign_in_message, width)
+        if self.load_error_panel.IsShown():
+            wrap_text(self.load_error, self._fetch_message, width)
+        if self.status.IsShown():
+            wrap_text(self.status, self._status_message, max(1, self.GetClientSize().width - self.FromDIP(16)))
 
     def update_filter_summary(self):
         if self.filters:
@@ -963,9 +985,11 @@ class LibraryPanel(wx.Panel):
         status = self._fetch_message or f"{total_label} audiobooks   |   {len(selected)} selected   |   {self._missing_count} to download"
         if not self._fetch_message and not self.all_accounts and self.catalogue.get(self.active_account_id):
             status += f"   |   {refresh_label(self.catalogue.get(self.active_account_id))}"
-        self.status.SetLabel(status)
+        self._status_message = status
         show_status = self.browsing and not self.load_error_panel.IsShown()
-        if self.status.Show(show_status and (bool(self._fetch_message) or self.frame.settings.get("show_status", True))):
+        status_changed = self.status.Show(show_status and (bool(self._fetch_message) or self.frame.settings.get("show_status", True)))
+        if status_changed or self.status.IsShown():
+            self.wrap_messages()
             self.Layout()
         queue = getattr(self.frame, "queue", None)
         active = queue is not None and queue.pending
@@ -1514,7 +1538,6 @@ class LibraryPanel(wx.Panel):
                 dialog.Destroy()
 
             dialog.Bind(wx.EVT_CLOSE, close)
-            dialog.CentreOnParent()
             dialog.Show()
         return dialog
 
@@ -1567,31 +1590,33 @@ class LibraryStatusDialog(wx.Dialog):
         super().__init__(parent, title="Library Status", style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.library = library
         self.sort_field, self.sort_reverse = "title", False
-        self.statuses = wx.ListBox(self, choices=list(STATUS_GROUPS), name="Library status categories", size=(170, -1))
+        self.statuses = wx.ListBox(self, choices=list(STATUS_GROUPS), name="Library status categories",
+                                   size=self.FromDIP((170, -1)))
         self.statuses.SetSelection(0)
         self.statuses.Bind(wx.EVT_LISTBOX, lambda event: self.render())
         self.list = BookList(self, name="Library status books", columns=(
             ("Title", "title", 177), ("Author", "authors", 107), ("Local Audio", "status", 113),
             ("Audible Download", "availability", 125), ("Transfer", "transfer", 80),
         ))
+        self.list.SetMinSize(self.FromDIP((120, 100)))
         self.list.Bind(wx.EVT_LIST_COL_CLICK, self.sort_column)
         self.summary = wx.StaticText(self, label=" ", name="Library status details")
         self.account = wx.StaticText(self, label=" ")
         detail = wx.BoxSizer(wx.VERTICAL)
-        detail.Add(self.account, 0, wx.BOTTOM, 6)
-        detail.Add(self.summary, 0, wx.EXPAND | wx.BOTTOM, 8)
+        detail.Add(self.account, 0, wx.BOTTOM, self.FromDIP(6))
+        detail.Add(self.summary, 0, wx.EXPAND | wx.BOTTOM, self.FromDIP(8))
         detail.Add(self.list, 1, wx.EXPAND)
         content = wx.BoxSizer(wx.HORIZONTAL)
-        content.Add(self.statuses, 0, wx.EXPAND | wx.RIGHT, 10)
+        gap = self.FromDIP(10)
+        content.Add(self.statuses, 0, wx.EXPAND | wx.RIGHT, gap)
         content.Add(detail, 1, wx.EXPAND)
         box = wx.BoxSizer(wx.VERTICAL)
-        box.Add(content, 1, wx.EXPAND | wx.ALL, 10)
+        box.Add(content, 1, wx.EXPAND | wx.ALL, gap)
         close = button(self, "Close", self.Close)
         self.SetEscapeId(close.GetId())
-        box.Add(close, 0, wx.ALIGN_RIGHT | wx.RIGHT | wx.BOTTOM, 10)
+        box.Add(close, 0, wx.ALIGN_RIGHT | wx.RIGHT | wx.BOTTOM, gap)
         self.SetSizer(box)
-        self.SetMinSize((640, 340))
-        self.SetSize((860, 455))
+        place_window(self, (860, 455), (500, 335))
         self.render()
 
     def sort_column(self, event):

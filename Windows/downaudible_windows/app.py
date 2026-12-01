@@ -20,6 +20,7 @@ from .archive import ArchiveCopy, match_books, recorded_file
 from .audible import AudibleError
 from .audiobookshelf import ShelfError, UploadQueue, UploadTarget, stored_token
 from .audiobookshelf_views import ShelfUploadsDialog
+from .dialog_layout import constrain_window
 from .helpbook import build_help
 from .jobs import SECRET_SETTINGS, JobRunner, stable_id
 from .library import LibraryPanel
@@ -70,6 +71,8 @@ def media_tools(resources, *, demo=False):
 
 
 class MainFrame(wx.Frame):
+    MINIMUM_SIZE = (380, 280)
+
     def __init__(self, data_dir, resource_dir, *, demo=False, test_mode=False):
         super().__init__(None, title="DownAudible", size=(1230, 770), name="DownAudible")
         self.data_dir, self.resource_dir, self.demo = data_dir, resource_dir, demo
@@ -167,6 +170,8 @@ class MainFrame(wx.Frame):
         self.show_workspace(0)
         self.Bind(wx.EVT_CLOSE, self.on_close)
         self.fit_display()
+        self.Bind(wx.EVT_DPI_CHANGED, self._display_changed)
+        self.Bind(wx.EVT_DISPLAY_CHANGED, self._display_changed)
         self.watcher = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, lambda event: self.scan_archive(), self.watcher)
         self.update_timer = wx.Timer(self)
@@ -179,14 +184,20 @@ class MainFrame(wx.Frame):
             wx.CallAfter(self.start_update_checks)
 
     def fit_display(self):
-        work = wx.Display(0).GetClientArea()
+        display = wx.Display.GetFromWindow(self)
+        work = wx.Display(0 if display == wx.NOT_FOUND else display).GetClientArea()
         if work.width > 0 and work.height > 0:
             margin = 2 * self.FromDIP(12)
             width = min(self.FromDIP(1230), max(1, work.width - margin))
             height = min(self.FromDIP(770), max(1, work.height - margin))
-            self.SetMinSize((min(self.FromDIP(920), width), min(self.FromDIP(530), height)))
+            minimum = self.FromDIP(self.MINIMUM_SIZE)
+            self.SetMinSize((min(minimum.width, width), min(minimum.height, height)))
             self.SetSize((width, height))
             self.SetPosition((work.x + (work.width - width) // 2, work.y + (work.height - height) // 2))
+
+    def _display_changed(self, event):
+        event.Skip()
+        wx.CallAfter(constrain_window, self, self.MINIMUM_SIZE)
 
     def guard(self, callback, *args, **kwargs):
         try:
