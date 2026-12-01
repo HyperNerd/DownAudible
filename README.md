@@ -59,7 +59,7 @@ Open **Help → DownAudible Help** for the manual, or choose **Settings Referenc
 ### Downloads
 
 - Download selected books, new titles, missing books or the entire library
-- Create download and conversion presets. Defaults are **M4B only**, **Original + M4B**, **MP3 by chapter**, or a custom preset
+- Create download and conversion presets. Defaults are M4B only, Original + M4B, MP3 by chapter, or a custom preset
 - Save, rename or remove custom download presets, and restore the default download and conversion settings
 - Save original AAX or AAXC files
 - AAX with fallback by default and optional, per-account Widevine stereo for eligible titles. [macOS guide](DownAudible/Help/Manual/help-13-widevine.md) · [Windows guide](Windows/Manual/help-13-widevine.md)
@@ -88,7 +88,7 @@ Open **Help → DownAudible Help** for the manual, or choose **Settings Referenc
 ### Files and playback
 
 - Custom folder and filename templates with optional sections for details such as series names
-- **Manage Book Files** showing originals, converted and edited copies, linked files and companions for one book, including files saved in earlier archive folders. Open, reveal, edit, convert or repair a selected copy from the same window.
+- Manage book files showing originals, converted and edited copies, linked files and companions for one book, including files saved in earlier archive folders. Open, reveal, edit, convert or repair a selected copy from the same window.
 - Unlink external files or confirm moving app-managed copies to the Trash or Recycle Bin
 - Export an archive index with optional SHA-256 checksums and reopen a copied or moved archive on macOS or Windows
 - Find missing or damaged files and repair the archive. Restore from an indexed backup and keep any files the repair replaces.
