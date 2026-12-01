@@ -97,7 +97,7 @@ struct BookEditorView: View {
                     Button("Convert to M4B") {
                         guard let prepared else { return }
                         preview = nil
-                        model.convertEditedBook(request, prepared: prepared, excludedSections: excluded)
+                        if model.convertEditedBook(request, prepared: prepared, excludedSections: excluded) { dismiss() }
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canConvert)

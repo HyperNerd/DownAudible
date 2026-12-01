@@ -31,13 +31,13 @@ Use [Repair from a backup](#repair-from-a-backup) to restore checked files from 
 2. Choose **Audiobooks > Library > Repair from Backup…** and select the backup folder. The preview compares backup and destination files and shows which files can be copied or need a valid backup copy. DownAudible checks backup file sizes and any recorded checksums.
 3. Choose **Restore Files** to copy the files in the preview. If an existing file differs from the backup, DownAudible keeps it beside the restored file with a suffix such as `.damaged-1`.
 
-## Copy to a portable player
+## Copy to a device or drive
 
-1. Select one or more books in the Library. Open the selection’s context menu and choose **Copy to Portable Player…**.
-2. Choose a folder on your player, USB drive or SD card. DownAudible looks for a complete M4B, M4A or MP3 copy of each selected title and prepares author and title folders. It numbers files in multipart books to preserve their order.
+1. Select one or more books in the Library. Open the selection’s context menu and choose **Copy to Device or Drive…**. To choose a particular M4B, M4A or MP3 copy, open **Manage Book Files…**, select that copy and use the same command.
+2. Choose a folder on your computer, player, USB drive, or SD card. DownAudible prepares author and title folders and numbers files in multipart books to preserve their order.
 3. Review the preview and choose **Copy Files**. Identical destination files are reused. If a different file occupies one of a book’s paths, DownAudible skips that book. Run the same copy again to finish an interrupted transfer.
 
-![Copy to Portable Player previews the ordered audio paths before copying them to the device.](images/archive-copy-preview.png)
+![Copy to Device or Drive previews the ordered audio paths before copying them to the destination.](images/archive-copy-preview.png)
 
 ## Templates
 

@@ -7,13 +7,15 @@ struct PortableArchiveRequest: Identifiable, Sendable {
         case open(URL)
         case repair(URL)
         case player([AudibleBook], URL)
+        case bookDevice(AudibleBook, BookFileCopy, URL)
+        case bookRepair(BookFileCopy, URL)
 
         var title: String {
             switch self {
             case .export: "Export Archive Index"
             case .open: "Open Archive"
-            case .repair: "Repair from Backup"
-            case .player: "Copy to Portable Player"
+            case .repair, .bookRepair: "Repair from Backup"
+            case .player, .bookDevice: "Copy to Device or Drive"
             }
         }
     }
@@ -183,8 +185,10 @@ struct PortableArchiveView: View {
     }
 
     private var copyActionTitle: String {
-        if case .repair = request.action { return "Restore Files" }
-        return "Copy Files"
+        switch request.action {
+        case .repair, .bookRepair: "Restore Files"
+        default: "Copy Files"
+        }
     }
 
     private func fileCount(_ count: Int) -> String { count == 1 ? "1 file" : "\(count) files" }
@@ -215,6 +219,10 @@ struct PortableArchiveView: View {
                 result = .copy(try await model.portableBackupPlan(from: backup))
             case .player(let books, let destination):
                 result = .copy(try await model.portablePlayerPlan(books, to: destination))
+            case .bookDevice(let book, let copy, let destination):
+                result = .copy(try await model.bookFileDevicePlan(book, copy: copy, destination: destination))
+            case .bookRepair(let copy, let backup):
+                result = .copy(try await model.bookFileRepairPlan(copy, backup: backup))
             }
         } catch is CancellationError {
             return

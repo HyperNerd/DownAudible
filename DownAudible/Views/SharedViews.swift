@@ -17,6 +17,10 @@ enum Panels {
     }
 
     static func openAudio(allowFolders: Bool) -> [URL] {
+        openBookFiles(extensions: extensions, allowFolders: allowFolders, prompt: "Add")
+    }
+
+    static func openBookFiles(extensions: [String], allowFolders: Bool = false, prompt: String) -> [URL] {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = allowFolders
         panel.canChooseFiles = true
@@ -24,7 +28,7 @@ enum Panels {
         panel.allowedContentTypes = extensions.map {
             UTType(filenameExtension: $0) ?? .data
         }
-        panel.prompt = "Add"
+        panel.prompt = prompt
         return panel.runModal() == .OK ? panel.urls : []
     }
 }

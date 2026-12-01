@@ -156,6 +156,9 @@ struct LibraryBookActions: View {
             Button("Edit Book…", systemImage: "scissors") { model.editBook(book) }
                 .disabled(!model.canOpenBookEditor)
                 .appHelp("Preview parts or chapters and choose which sections to include in a new M4B.")
+            Button("Manage Book Files…", systemImage: "folder") { model.manageBookFiles(book) }
+                .disabled(model.activeAccount == nil)
+                .appHelp("View and manage the original, converted, linked, and companion files for this book.")
             matchActions(book)
         }
         if model.shelfSettings.destination != nil, !books.isEmpty {
@@ -163,13 +166,13 @@ struct LibraryBookActions: View {
                 .appHelp("Send saved playable audio for the selected titles to your Audiobookshelf server.")
         }
         if !books.isEmpty {
-            Button("Copy to Portable Player…") {
+            Button("Copy to Device or Drive…") {
                 if let destination = Panels.openFolder() {
                     model.portableArchiveRequest = .init(action: .player(books, destination))
                 }
             }
             .disabled(model.isTransferring)
-            .appHelp("Preview copies of complete playable audiobooks for a USB drive or SD card.")
+            .appHelp("Preview copies of complete playable audiobooks for a device, drive, or folder.")
         }
         if let editTags, !books.isEmpty {
             Button("Tags…", systemImage: "tag") { editTags(books) }
@@ -180,7 +183,7 @@ struct LibraryBookActions: View {
             Button("Export Selected to Goodreads…") { model.goodreadsExport = GoodreadsExport(books) }
                 .appHelp("Review the selected titles and save a CSV for Goodreads.")
         }
-        let files = Array(Set(books.flatMap { model.localAudio(for: $0) + model.exportedFiles[$0.id, default: []] }))
+        let files = Array(Set(books.flatMap { model.availableLocalAudio(for: $0) + model.exportedFiles[$0.id, default: []] }))
             .filter { FileManager.default.fileExists(atPath: $0.path) }
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         if inMenuBar || !files.isEmpty {

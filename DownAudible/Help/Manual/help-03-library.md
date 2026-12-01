@@ -102,6 +102,24 @@ Control-click one book and choose **Edit Book…** to preview its audio and choo
 
 ![Edit Book for Demo Book 3 with Opening Credits unchecked and preview buttons for each section.](images/book-editor.png)
 
+## Manage a book’s files
+
+Select one book and choose **Manage Book Files…** from its contextual menu or **Audiobooks > Library > Selected Books**. The window shows the copies DownAudible knows about across your archive folders, along with linked audio and companions such as PDFs, covers, chapters, and annotations. An ordered set of audio parts or chapters appears as one copy. Select it to see each path and the conversion date when available.
+
+![Manage Book Files for a demo book with the original, separate MP3 chapters, a single M4B, edited and linked copies, and a missing companion PDF.](images/library-book-files.png)
+
+Use **File Actions** to open the selected copy, show it in Finder, or copy its paths. Use **Edit This Copy…** to start the book editor with those files. Choose **Convert…** to pick a format and whether to save one file or separate chapter files. Each new output appears alongside the other tracked copies in **Manage Book Files**. Conversions of shortened edits and individual parts appear as **Edited Audio** and stay out of the complete-copy count.
+
+![Convert Book Copy dialog with Output format and Chapters choices.](images/library-convert-book-copy.png)
+
+Choose **Link Audio Files…** to add a copy you already have. Select all parts together. If you move a file in Finder, the manager offers to resolve it when you open the window or recheck. Use **Locate Files…** to choose the new location, **Remove Missing Entries** to clear the missing references while keeping files on disk, or **Keep for Later** to review them later. You can reopen the prompt from **File Actions > Resolve Missing Files…**. For multipart audio, choose every missing file and keep the original filenames. When you remove missing entries from a set, the files still on disk appear under **Incomplete Audio**.
+
+![Book Files Missing offers Locate Files, Remove Missing Entries, or Keep for Later.](images/library-book-files-missing.png)
+
+Use **File Actions > Repair from Backup…** to restore the selected missing or changed copy from an indexed backup.
+
+Use **Copy to Device or Drive…** to preview and copy a playable version to a USB device, drive, or folder. Select the version you want first. **Unlink** removes a linked copy from this list and keeps its files on disk. **Move to Trash…** asks for confirmation before removing app-saved files and warns you before removing the last complete audio copy.
+
 ## Downloads and missing files
 
 In the **Download Status** column, **Downloaded** means at least one complete audio copy is in the archive. **Matched** means DownAudible can read the source you linked. **Incomplete** means part of the transfer is saved. **Files missing** means a recorded copy went away. **Not downloaded** means the book has yet to be saved. **Unavailable** means Audible is withholding the download. **Ignored** means DownAudible skips the book for new audio downloads.

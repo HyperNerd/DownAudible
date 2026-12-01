@@ -220,7 +220,10 @@ private struct ConversionCommandContext {
         return !inputs.isEmpty && (model.hasValidActivationBytes || !inputs.contains { $0.format == "aax" })
     }
 
-    func convert() { model.startConversion(conversionFiles) }
+    func convert() {
+        let files = conversionFiles
+        Task { await model.startConversion(files) }
+    }
     var canEditBook: Bool { model.canOpenBookEditor && !files.isEmpty }
     func editBook() { model.editBook(files) }
 }

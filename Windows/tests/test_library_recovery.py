@@ -165,7 +165,7 @@ class LibraryRecoveryTests(unittest.TestCase):
                 })
             frame = SimpleNamespace(data_dir=data, settings={"audible_account": "acct", "archive_root": str(local)},
                                     match_paths=Mock(return_value=[]), has_incomplete_download=lambda _: False, demo=False)
-            for name in ("selected_archive_root", "archived_audio_copies", "matched_files"):
+            for name in ("selected_archive_root", "archived_audio_copies", "matched_files", "linked_audio_paths"):
                 setattr(frame, name, MethodType(getattr(MainFrame, name), frame))
             MainFrame._load_receipts(frame)
             book = {"asin": "FIXTURE", "isDownloadable": True}

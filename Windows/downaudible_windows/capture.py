@@ -24,6 +24,7 @@ from .audible_dialogs import (
 from .audible_tools import CatalogDialog
 from .audiobookshelf import UploadBook, UploadEntry, UploadTarget
 from .audiobookshelf_views import ShelfUploadsDialog
+from .book_file_views import BookCopyConversionDialog, BookFilesDialog, BookFilesMissingDialog
 from .helpbook import build_help
 from .insights import (
     ListeningStatisticsDialog,
@@ -35,7 +36,7 @@ from .jobs import demo_audio
 from .library import HIDDEN_TITLES, IGNORED_TITLES, LibraryFilterDialog
 from .library_catalog import HIDDEN_BOOKS, IGNORED_BOOKS, SKIP_CONFIRMATIONS
 from .library_management import PendingBackupsDialog, book_rule_dialog
-from .media import LocalAudio
+from .media import LocalAudio, MediaInput
 from .media_views import ArchiveVerificationDialog, BookEditor
 from .portable_archive import AudioGroup, Member, Title, load_index, prepare_player, save_index
 from .portable_archive_views import ArchiveBrowser
@@ -43,7 +44,7 @@ from .reading_views import AnnotationsDialog, GoodreadsDialog
 from .refusal import RetryAfter
 from .settings_views import PAGES, SettingsDialog, SetupDialog, place_dialog
 from .state import write_json
-from .transfer_views import DownloadDialog
+from .transfer_views import DownloadDialog, restore_download_defaults_dialog
 
 LOG = logging.getLogger(__name__)
 
@@ -474,8 +475,63 @@ def run_capture(frame, directory, smoke=None):
             ("DEMO000003", "Demo Book 3", ["Demo Author 2"], parts),
             ("DEMO000004", "Demo Book 4", ["Demo Author 2"], []),
         ])
-        wx.CallAfter(frame.archive_tools.confirm_copies, "Copy to Portable Player", "Copy Files", destination, plan)
+        wx.CallAfter(frame.archive_tools.confirm_copies, "Copy to Device or Drive", "Copy Files", destination, plan)
         return frame
+
+    def book_files():
+        book = next(book for book in frame.library.books if book["asin"] == "DEMO000003")
+        archived = frame.data_dir / "Audiobooks"
+        alternate = frame.data_dir / "Additional Copies"
+        archived.mkdir(exist_ok=True)
+        alternate.mkdir(exist_ok=True)
+        original = archived / "Demo Book 3.m4a"
+        single = archived / "Demo Book 3.m4b"
+        edited = alternate / "Demo Book 3 (edited).m4b"
+        for file in (original, single, edited):
+            copyfile(synthetic_audio, file)
+        parts = frame.tools.convert([MediaInput(synthetic_audio)], alternate,
+                                    {"format": "mp3", "chapter_mode": "separate"},
+                                    metadata={"title": "Demo Book 3"})
+        missing = archived / "Demo Book 3 - Companion.pdf"
+        for index, (root, groups) in enumerate((
+            (archived, {"audio": [original], "conversion": [single], "pdf": [missing]}),
+            (alternate, {"conversion": parts, "edited": [edited]}),
+        )):
+            files = [file for group in groups.values() for file in group]
+            write_json(frame.data_dir / "Receipts" / f"book-files-demo-{index}.json", {
+                "account_id": demo_account, "asin": book["asin"], "root": str(root),
+                "groups": {role: list(map(str, paths)) for role, paths in groups.items()},
+                "sizes": {str(file): file.stat().st_size for file in files if file.is_file()},
+                "managed_files": list(map(str, files)),
+            })
+        dialog = BookFilesDialog(frame, book)
+        selected = next(index for index, group in enumerate(dialog.groups) if group.format == "MP3")
+        dialog.copies.Select(selected)
+        dialog.copies.Focus(selected)
+        dialog.show_group()
+        return dialog
+
+    def book_copy_conversion():
+        dialog = BookCopyConversionDialog(frame, frame)
+        dialog.format.SetStringSelection("MP3")
+        dialog.chapters.SetSelection(1)
+        return dialog
+
+    def book_files_missing():
+        book = next(book for book in frame.library.books if book["asin"] == "DEMO000003")
+        archive = frame.data_dir / "Earlier Copies"
+        archive.mkdir(exist_ok=True)
+        original = archive / "Demo Book 3.m4b"
+        copyfile(synthetic_audio, original)
+        moved = frame.data_dir / "Moved Files"
+        moved.mkdir(exist_ok=True)
+        original.replace(moved / original.name)
+        write_json(frame.data_dir / "Receipts" / "book-files-moved.json", {
+            "account_id": demo_account, "asin": book["asin"], "root": str(archive),
+            "groups": {"conversion": [str(original)]}, "sizes": {str(original): synthetic_audio.stat().st_size},
+        })
+        groups = [group for group in frame.book_files.groups(book) if original in group.missing_files]
+        return BookFilesMissingDialog(frame, groups)
 
     def retry_activation():
         frame.show_transfers()
@@ -557,6 +613,9 @@ def run_capture(frame, directory, smoke=None):
         ("library-pending-backups", pending_backups, None, 350),
         ("library-hidden-filter", lambda: filtered_titles(HIDDEN_TITLES), restore_title_filter, 350),
         ("library-ignored-filter", lambda: filtered_titles(IGNORED_TITLES), restore_title_filter, 350),
+        ("library-manage-book-files", book_files, None, 350),
+        ("library-book-files-conversion", book_copy_conversion, None, 350),
+        ("library-book-files-missing", book_files_missing, None, 350),
         ("library-title-confirmation", lambda: book_rule_dialog(frame, HIDDEN_BOOKS, sample_books[:1])[0], None, 350),
         ("library-ignore-confirmation", lambda: book_rule_dialog(frame, IGNORED_BOOKS, sample_books[:3])[0], None, 350),
         ("library-search", library_search, reset_library, 350),
@@ -583,6 +642,7 @@ def run_capture(frame, directory, smoke=None):
         ("import-openaudible", import_open_audible, None, 600),
         ("library-status", library_status, None, 450),
         ("download-options", download_options, None, 400),
+        ("download-restore-defaults", lambda: restore_download_defaults_dialog(frame), None, 350),
         ("download-visible-results", lambda: frame.bulk_download_dialog("Download Visible Results", 3), None, 400),
         ("audible-wishlist", frame.library.wishlist, None, 700),
         ("audible-catalogue", lambda: CatalogDialog(frame, frame.library.client, frame.library.active_account_id), None, 700),
@@ -615,7 +675,7 @@ def run_capture(frame, directory, smoke=None):
         ("jobs-pacing", pacing_settings, None, 400),
         ("conversion-mp3", mp3_settings, None, 400),
     ]
-    modal_titles = {"audible-export": "Export Encrypted Account File", "archive-copy-preview": "Copy to Portable Player"}
+    modal_titles = {"audible-export": "Export Encrypted Account File", "archive-copy-preview": "Copy to Device or Drive"}
 
     def next_action():
         if not actions:

@@ -18,6 +18,8 @@ Choose the destination and format below the list. These are the same settings Do
 
 Select one or more rows and choose **Convert Selected**. With nothing selected, choose **Convert All** to queue every file in the list. Select **Conversion Options…** to change the format, chapter layout, encoding, or metadata options. You can also find these commands under **Audiobooks > Conversion**. Track progress under **Downloads**.
 
+Conversions of files uniquely linked to a library book appear in [Manage Book Files](help-03-library.md#manage-the-files-for-a-book). To convert all parts of a book together, select a complete copy there and choose **File Actions > Convert This Copy…**. For files you converted separately, use **Link Files…** in **Manage Book Files** to associate the output with a book.
+
 Click a column heading to sort the list. Press **Ctrl+A** with the list focused to select every row. Right-click a selection to convert it, edit it, show files in File Explorer, or copy their paths. Choose **Open Audio in Default Player** to open selected M4B, M4A or MP3 files. Select **Remove from List**, or press Delete or Backspace while the list has focus, to remove selected entries. Use **Clear List** to remove every entry. Removing an entry keeps the source file on disk.
 
 ## Activation bytes and AAXC licences

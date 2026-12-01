@@ -8,6 +8,7 @@ import wx
 
 from .archive import recorded_file
 from .audible_dialogs import button
+from .book_files import archive_receipts, inventories, preferred_playable
 from .jobs import stable_id
 from .library_catalog import profile_id
 from .portable_archive import (
@@ -21,19 +22,6 @@ def count_label(count, noun):
     return f"{count} {noun if count == 1 else noun + 's'}"
 
 
-def archive_receipts(data_dir):
-    """Include archive indexes attached as one atomic receipt alongside individual transfers."""
-    for entry in (data_dir / "Receipts").glob("*.json"):
-        try:
-            value = read_json(entry)
-            if isinstance(value, dict):
-                rows = value.get("portable_receipts", [value])
-                if isinstance(rows, list):
-                    yield from (row for row in rows if isinstance(row, dict))
-        except (OSError, ValueError, TypeError):
-            continue
-
-
 class ArchiveTools:
     def __init__(self, frame):
         self.frame = frame
@@ -44,14 +32,14 @@ class ArchiveTools:
         self.frame.error("Wait for the current transfers to finish before working with the archive.")
         return False
 
-    def choose_folder(self, caption):
-        with wx.DirDialog(self.frame, caption, style=wx.DD_DIR_MUST_EXIST) as dialog:
+    def choose_folder(self, caption, *, parent=None):
+        with wx.DirDialog(parent or self.frame, caption, style=wx.DD_DIR_MUST_EXIST) as dialog:
             return Path(dialog.GetPath()).resolve() if dialog.ShowModal() == wx.ID_OK else None
 
-    def run(self, title, work):
+    def run(self, title, work, *, parent=None):
         """Run disk I/O off the GUI thread while keeping the archive commands modal."""
         cancelled, result, error = Event(), [], []
-        with wx.Dialog(self.frame, title=title) as dialog:
+        with wx.Dialog(parent or self.frame, title=title) as dialog:
             layout = wx.BoxSizer(wx.VERTICAL)
             message = wx.StaticText(dialog, label="Working with archive files…")
             layout.Add(message, 0, wx.ALL, dialog.FromDIP(16))
@@ -85,8 +73,8 @@ class ArchiveTools:
             self.frame.error(str(error[0]), title)
         return result[0] if result and not cancelled.is_set() else None
 
-    def review(self, title, summary, rows, action):
-        with wx.Dialog(self.frame, title=title, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER) as dialog:
+    def review(self, title, summary, rows, action, *, parent=None):
+        with wx.Dialog(parent or self.frame, title=title, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER) as dialog:
             layout = wx.BoxSizer(wx.VERTICAL)
             layout.Add(wx.StaticText(dialog, label=summary), 0, wx.ALL, dialog.FromDIP(12))
             text = wx.TextCtrl(dialog, value="\n".join(rows), style=wx.TE_MULTILINE | wx.TE_READONLY,
@@ -136,7 +124,10 @@ class ArchiveTools:
             if receipt.get("account_id") == account_id and receipt.get("root") and Path(receipt["root"]).resolve() == root:
                 asin = receipt.get("asin")
                 if isinstance(asin, str) and isinstance(receipt.get("groups"), dict):
-                    files_by_book[asin].append((receipt["groups"], receipt.get("sizes", {})))
+                    groups = receipt["groups"]
+                    if receipt.get("complete_backup") is False:
+                        groups = {name: files for name, files in groups.items() if name != "conversion"}
+                    files_by_book[asin].append((groups, receipt.get("sizes", {})))
         result, cache = [], {}
 
         def members(paths, sizes):
@@ -238,10 +229,10 @@ class ArchiveTools:
             return
         self.confirm_copies("Repair from Backup", "Restore Files", destination, plan, repair=True)
 
-    def confirm_copies(self, title, action, destination, plan, *, repair=False):
+    def confirm_copies(self, title, action, destination, plan, *, repair=False, parent=None):
         copies, skipped = plan
         if not copies and not skipped:
-            wx.MessageBox("The destination already has these files.", title, wx.OK | wx.ICON_INFORMATION, self.frame)
+            wx.MessageBox("The destination already has these files.", title, wx.OK | wx.ICON_INFORMATION, parent or self.frame)
             return
         rows = []
         for item in copies:
@@ -250,30 +241,30 @@ class ArchiveTools:
         rows.extend(f"Skipped  {reason}" for reason in skipped)
         if not copies:
             action = "Close"
-        if self.review(title, f"{count_label(len(copies), 'file')} to copy. {len(skipped)} skipped.", rows, action) and copies:
-            result = self.run(title, lambda cancel: perform_copies(copies, destination, cancel))
+        if self.review(title, f"{count_label(len(copies), 'file')} to copy. {len(skipped)} skipped.", rows, action,
+                       parent=parent) and copies:
+            result = self.run(title, lambda cancel: perform_copies(copies, destination, cancel), parent=parent)
             if result is not None:
                 self.frame.set_status(f"Copied {count_label(result, 'file')}.")
             if repair:
                 self.frame.recheck_saved_files()
 
-    def copy_to_player(self, books):
-        if not self.idle() or not (destination := self.choose_folder("Choose Player, USB Drive or SD Card")):
+    def copy_to_device(self, books, *, selected=None, parent=None):
+        if not self.idle() or not (destination := self.choose_folder("Choose Device, Drive or Folder", parent=parent)):
             return
+        identities = [(profile_id(book, self.frame.library.active_account_id), book["asin"]) for book in books]
+        available = inventories(self.frame.data_dir, self.frame.settings, identities) if selected is None else {}
         sources = []
-        for book in books:
-            groups = sorted(self.frame.archived_audio_copies(book), key=lambda copy: copy.original)
-            matched = self.frame.matched_files(book)
-            playable = next((list(copy.files) for copy in groups
-                             if copy.is_complete() and all(path.suffix.lower() in PLAYABLE for path in copy.files)),
-                            matched if all(path.suffix.lower() in PLAYABLE for path in matched) else [])
+        for book, identity in zip(books, identities, strict=True):
+            group = selected if selected is not None else preferred_playable(available[identity])
+            playable = group.files if group and group.playable and group.is_available else []
             sources.append((book["asin"], book["title"], book.get("authors") or [], playable))
-        self.copy_sources(destination, sources)
+        self.copy_sources(destination, sources, parent=parent)
 
-    def copy_sources(self, destination, sources):
-        plan = self.run("Check Portable Player", lambda cancel: prepare_player(destination, sources, cancel))
+    def copy_sources(self, destination, sources, *, parent=None):
+        plan = self.run("Check Device or Drive", lambda cancel: prepare_player(destination, sources, cancel), parent=parent)
         if plan is not None:
-            self.confirm_copies("Copy to Portable Player", "Copy Files", destination, plan)
+            self.confirm_copies("Copy to Device or Drive", "Copy Files", destination, plan, parent=parent)
 
 
 class ArchiveBrowser(wx.Dialog):

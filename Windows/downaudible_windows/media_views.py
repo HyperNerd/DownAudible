@@ -12,6 +12,7 @@ import wx
 from .archive import ArchiveError, ArchiveLayout, verify_archive
 from .cue import supports_cue, write_cue_sheet
 from .library import natural_key
+from .library_catalog import profile_id
 from .media import (
     AUDIO_FORMATS,
     ConversionOptions,
@@ -476,8 +477,8 @@ class ConverterPanel(WorkspacePanel):
 
 class BookEditor(wx.Dialog):
     def __init__(self, frame, paths, *, book=None, local_metadata=None, activation_bytes='', destination=None,
-                 audible_original=False):
-        super().__init__(frame, title='Edit Book', style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+                 audible_original=False, parent=None):
+        super().__init__(parent or frame, title='Edit Book', style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.frame, self.paths, self.book = frame, list(paths), book
         self.activation = activation_bytes
         self.destination = destination
@@ -500,7 +501,7 @@ class BookEditor(wx.Dialog):
         self.download_job = None
         self.download_timer = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, self._download_update, self.download_timer)
-        self.account = frame.library.active_account_id
+        self.account = profile_id(book, frame.library.active_account_id) if book else frame.library.active_account_id
         self.client = frame.library.client
         self.api = api_options(frame.settings)
         self.metadata = book or local_metadata or {}
@@ -1120,8 +1121,8 @@ class MediaViews:
             dialog.ShowModal()
 
     def _book_paths(self, book):
-        matched = self.frame.match_paths(book)
-        if matched and all(path.is_file() for path in matched):
+        matched = self.frame.matched_files(book)
+        if matched:
             return matched, False
         groups, _ = self.frame.archive_verification_matches([book])
         candidates = []
@@ -1137,6 +1138,13 @@ class MediaViews:
             candidates.append((original, date, paths))
         original, _, paths = max(candidates, key=lambda item: item[:2], default=(False, 0, []))
         return paths, original
+
+    def edit_copy(self, book, files, *, parent=None):
+        if self.frame.queue.pending:
+            _tell(parent or self.frame, 'Wait for the current transfers to finish, then open the editor again.', 'Edit Book')
+            return False
+        with BookEditor(self.frame, files, book=book, parent=parent) as dialog:
+            return dialog.ShowModal() == wx.ID_OK
 
     def verify(self, books=None, matches=None, repair=None):
         if self.frame.library.all_accounts and books is None:

@@ -13,12 +13,17 @@ struct DownloadPreset: Codable, Identifiable, Sendable {
         self.conversion = conversion
     }
 
-    static func validName(_ proposed: String, saved: [DownloadPreset]) -> String? {
+    static func validName(_ proposed: String, saved: [DownloadPreset], excluding id: UUID? = nil) -> String? {
         let name = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
-        let used = BuiltInDownloadPreset.allCases.map(\.name) + saved.map(\.name)
+        let used = BuiltInDownloadPreset.allCases.map(\.name) + saved.filter { $0.id != id }.map(\.name)
         guard !name.isEmpty, name.count <= 80,
               !used.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else { return nil }
         return name
+    }
+
+    func renamed(to proposed: String, saved: [DownloadPreset]) -> Self? {
+        guard let name = Self.validName(proposed, saved: saved, excluding: id) else { return nil }
+        return Self(id: id, name: name, options: options, conversion: conversion)
     }
 }
 

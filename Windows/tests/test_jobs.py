@@ -8,6 +8,7 @@ from unittest import TestCase
 from unittest.mock import Mock
 
 from downaudible_windows.audible import AudibleError
+from downaudible_windows.book_files import inventory
 from downaudible_windows.jobs import JobRunner
 from downaudible_windows.media import OutputSpec
 from downaudible_windows.pacing import DownloadDeferred
@@ -53,6 +54,45 @@ class LibraryJobTests(TestCase):
         self.assertEqual(set(path.suffix for path in result), {".m4a", ".m4b"})
         self.assertEqual(audio.read_bytes(), b"synthetic original")
         self.client.run.assert_not_called()
+
+    def test_library_bound_conversions_keep_original_and_track_outputs_individually(self):
+        audio = self.root / "Source.m4a"
+        audio.write_bytes(b"synthetic original")
+        association = {"account_id": "example", "asin": self.book["asin"], "complete": True}
+
+        def convert(inputs, directory, options, *, destinations, **fields):
+            self.assertEqual([item.path for item in inputs], [audio])
+            self.assertFalse(options["move_aax_to_trash"])
+            mode = options["chapter_mode"]
+            specs = [OutputSpec(options["format"], chapter_number=part, chapter_title=f"Part {part}")
+                     for part in (1, 2)] if mode == "separate" else [OutputSpec(options["format"])]
+            outputs = destinations(specs)
+            for path in outputs:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"synthetic audio")
+            return outputs
+
+        self.tools.convert.side_effect = convert
+        settings = deepcopy(self.settings)
+        jobs = [
+            {**self.job, "kind": kind, "id": identifier, "book_file": association, "source": str(audio),
+             "options": {"format": output_format, "chapter_mode": mode, "move_aax_to_trash": True}}
+            for kind, identifier, output_format, mode in (
+                ("Conversion", "m4b", "m4b", "single"),
+                ("Conversion", "mp3", "mp3", "separate"),
+                ("Edit", "edit", "m4b", "single"),
+            )
+        ]
+        for root, job in zip(("One", "Two", "One"), jobs, strict=True):
+            settings["archive_root"] = str(self.root / root)
+            self.assertEqual(self.runner.run(job, settings, Event(), Mock())[1], [])
+        copies = inventory(self.runner.data_dir, {}, "example", self.book["asin"])
+        self.assertEqual([(copy.kind, copy.format, len(copy.files)) for copy in copies],
+                         [("conversion", "M4B", 1), ("conversion", "MP3", 2), ("edited", "M4B", 1)])
+        self.assertFalse(copies[-1].counts_as_backup)
+        self.assertEqual(audio.read_bytes(), b"synthetic original")
+        self.runner.run(jobs[-1], settings, Event(), Mock())
+        self.assertEqual(self.tools.convert.call_count, 3)
 
     def test_widevine_uses_only_the_opted_in_accounts_automatic_format(self):
         self.runner.widevine_enabled = lambda account: account == "example"

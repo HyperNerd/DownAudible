@@ -87,6 +87,28 @@ For a particular book, open its context menu and choose **Match to Audio Files�
 
 Open a book’s context menu or **Library Actions > Selected Books**, then choose **Edit Book…** to work with its audio in the editor. For books with saved files, choose **Show Audio in File Explorer** to find the files or **Open Audio in Default Player** to open them with their Windows file associations. Choose **Copy Title** or **Copy ASIN** to copy book information.
 
+## Manage the files for a book
+
+Select one book. Open its context menu or **Audiobooks > Selected Books**, then choose **Manage Book Files…**. The list groups original audio, converted and edited copies, local matches, and companions. It includes known files in other save folders. Select a copy to see its files in playback order, with their status, size, and modification date when available.
+
+![The context menu for one library book showing Manage Book Files.](images/library-book-files-menu.png)
+
+![Manage Book Files showing original and converted copies, an edited copy, a local match, and the ordered files in a selected MP3 copy.](images/library-manage-book-files.png)
+
+Choose **Open File** or **Show in File Explorer** for the selected file. In **File Actions**, use **Copy Path**, **Play This Copy**, **Edit This Copy…**, or **Convert This Copy…**. Choose the output format and chapter layout when converting. For example, you can keep an original, a single M4B, and a separate set of MP3 chapter files. New conversions and edits started from a library book appear with that book. An edited copy is labelled separately from the complete audio backups.
+
+![Convert Book Copy with MP3 and Separate chapter files selected.](images/library-book-files-conversion.png)
+
+Use **Link Files…** to add existing audio or companion files. Select all parts of a single audio copy together. **Remove File Link** keeps the files on disk.
+
+When a file is absent from its saved location, **Book Files Are Missing** appears when you open the manager or refresh it. Choose a copy and select **Locate Files…** to browse for its files, **Remove Missing Entries** to clear the missing paths, or **Keep for Later** to leave them listed. Removing entries leaves the disk contents alone. If some parts remain, the manager keeps them together as **Incomplete Audio**. To reopen the prompt for a particular copy, use **File Actions > Review Missing Files…**.
+
+![Book Files Are Missing offers Locate Files, Remove Missing Entries, and Keep for Later for a converted copy.](images/library-book-files-missing.png)
+
+If you have an indexed backup, **Restore from Backup…** restores the selected copy to its original archive path.
+
+**Move to Recycle Bin…** asks you to confirm moving an available copy saved by DownAudible. The confirmation warns if it is the book’s last complete audio copy. Use **Copy to Device or Drive…** to copy the selected playable set, or leave the copy selection empty to use DownAudible’s preferred complete playable copy.
+
 ## Download or export books
 
 In **Audiobooks > Download**, choose **Download Selected** to use the saved settings or **Download Selected As…** to review the options. **Download Missing** and **Download Entire Library** work across the loaded library. **Download Visible Results…** includes the current search and filter results only. Review the count before starting a bulk download, or choose one of the **As…** commands to review the options too.

@@ -8,7 +8,13 @@ Use **Download Selected**, **Download Missing**, or **Download Entire Library** 
 
 Choose **Download Selected As…**, **Download Missing As…**, or **Download Entire Library As…** to review what to save, choose a destination, and see example paths before starting. The contextual menu offers **Download As…** for the books you choose there.
 
-Use **Apply Preset** to choose **M4B only**, **Original + M4B**, or **MP3 by chapter**. These presets change the audio options and keep your companion-file selections. Use **Manage Presets > Save as Preset…** to keep your own audio and companion-file choices under a name. Use **Manage Presets > Remove Preset** to remove one you saved.
+Use **Apply Preset** to choose **M4B only**, **Original + M4B**, or **MP3 by chapter**. These presets change the audio options and keep your companion-file selections. Use **Manage Presets > Save as Preset…** to keep your own choices. Choose **Rename Preset…** to change the name or **Remove Preset** to delete a preset you saved.
+
+![Manage Presets menu showing Save as Preset, Rename Preset, Remove Preset, and Restore Defaults.](images/download-manage-presets-menu.png)
+
+Choose **Manage Presets > Restore Defaults…**, then **Restore Defaults** to reset the current and future audio, companion-file, and conversion options. The defaults save original Audible audio with automatic conversion off. Your named presets, destination, and folder template stay in place.
+
+![Restore Download Defaults confirmation with Cancel and Restore Defaults buttons.](images/download-restore-defaults.png)
 
 Choose **Download Missing PDFs…** to check the loaded library for unsaved companion PDFs in the current archive. Review the number of missing PDFs and choose **Download PDFs**. This works for books with audio you’ve already saved and keeps those audio files in place.
 

@@ -21,6 +21,26 @@ OUTPUT_FORMATS = (("m4b", "M4B"), ("m4a", "M4A"), ("mp3", "MP3"))
 CHAPTER_MODES = (("single", "One file"), ("separate", "Separate chapter files"))
 
 
+def restore_download_defaults_dialog(parent):
+    dialog = wx.Dialog(parent, title="Restore Download Defaults?")
+    margin = dialog.FromDIP(12)
+    layout = wx.BoxSizer(wx.VERTICAL)
+    message = wx.StaticText(dialog, label="Reset the audio, companion files, and conversion options for this batch and "
+                                         "future downloads. Your saved presets, destination, and folder template "
+                                         "will stay in place.")
+    message.Wrap(dialog.FromDIP(370))
+    layout.Add(message, 0, wx.EXPAND | wx.ALL, margin)
+    actions = dialog.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL)
+    dialog.FindWindowById(wx.ID_OK).SetLabel("Restore Defaults")
+    cancel = dialog.FindWindowById(wx.ID_CANCEL)
+    cancel.SetDefault()
+    layout.Add(actions, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, margin)
+    dialog.SetSizerAndFit(layout)
+    dialog.CentreOnParent()
+    cancel.SetFocus()
+    return dialog
+
+
 def selected_rows(control):
     row = control.GetFirstSelected()
     while row >= 0:
@@ -164,6 +184,9 @@ class DownloadDialog(wx.Dialog):
         else:
             preset = self.presets[name]
             options, conversion = preset["download"], preset["conversion"]
+        self.apply_audio_options(options, conversion)
+
+    def apply_audio_options(self, options, conversion):
         for key, control in self.checks.items():
             control.SetValue(bool(options[key]) or (key == "downloadAudio" and self.restart))
         self.conversion.update(conversion)
@@ -180,11 +203,15 @@ class DownloadDialog(wx.Dialog):
             save = menu.Append(wx.ID_ANY, "Save as Preset…")
             menu.Bind(wx.EVT_MENU, self.save_preset, save)
             if self.presets:
-                remove = wx.Menu()
-                menu.AppendSubMenu(remove, "Remove Preset")
-                for name in self.presets:
-                    choice = remove.Append(wx.ID_ANY, name.replace("&", "&&"))
-                    menu.Bind(wx.EVT_MENU, lambda _event, title=name: self.remove_preset(title), choice)
+                for label, action in (("Rename Preset…", self.rename_preset), ("Remove Preset", self.remove_preset)):
+                    submenu = wx.Menu()
+                    menu.AppendSubMenu(submenu, label)
+                    for name in self.presets:
+                        choice = submenu.Append(wx.ID_ANY, name.replace("&", "&&"))
+                        menu.Bind(wx.EVT_MENU, lambda _event, title=name, run=action: run(title), choice)
+            menu.AppendSeparator()
+            restore = menu.Append(wx.ID_ANY, "Restore Defaults…")
+            menu.Bind(wx.EVT_MENU, self.restore_defaults, restore)
             event.GetEventObject().PopupMenu(menu)
         finally:
             menu.Destroy()
@@ -196,19 +223,27 @@ class DownloadDialog(wx.Dialog):
         except ValueError as error:
             wx.MessageBox(str(error), "Check Conversion Options", wx.OK | wx.ICON_ERROR, self)
             return
-        with wx.TextEntryDialog(self, "Enter a unique name for these audio and companion file options.",
-                                "Save Download Preset") as dialog:
+        name = self.ask_preset_name("Save Download Preset")
+        if name:
+            preset = {
+                "download": {key: self.options[key] for key in DEFAULT_DOWNLOAD},
+                "conversion": {key: self.conversion[key] for key in DEFAULT_CONVERSION},
+            }
+            self.write_presets({**self.presets, name: preset})
+
+    def ask_preset_name(self, title, current=None):
+        with wx.TextEntryDialog(self, "Enter a unique name for these audio and companion file options.", title,
+                                value=current or "") as dialog:
             while dialog.ShowModal() == wx.ID_OK:
-                name = available_name(dialog.GetValue(), self.presets)
+                name = available_name(dialog.GetValue(), self.presets, excluding=current)
                 if name:
-                    preset = {
-                        "download": {key: self.options[key] for key in DEFAULT_DOWNLOAD},
-                        "conversion": {key: self.conversion[key] for key in DEFAULT_CONVERSION},
-                    }
-                    self.write_presets({**self.presets, name: preset})
-                    return
-                wx.MessageBox("Use a unique name with up to 80 characters.", "Save Download Preset",
-                              wx.OK | wx.ICON_WARNING, self)
+                    return name
+                wx.MessageBox("Use a unique name with up to 80 characters.", title, wx.OK | wx.ICON_WARNING, self)
+
+    def rename_preset(self, current):
+        name = self.ask_preset_name("Rename Download Preset", current)
+        if name and name != current:
+            self.write_presets({(name if key == current else key): preset for key, preset in self.presets.items()})
 
     def remove_preset(self, name):
         with wx.MessageDialog(self, f"Remove the download preset “{name}”?", "Remove Download Preset",
@@ -216,6 +251,19 @@ class DownloadDialog(wx.Dialog):
             dialog.SetYesNoLabels("Remove", "Cancel")
             if dialog.ShowModal() == wx.ID_YES:
                 self.write_presets({key: preset for key, preset in self.presets.items() if key != name})
+
+    def restore_defaults(self, _event=None):
+        with restore_download_defaults_dialog(self) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+        try:
+            with save_settings_changes(self.frame):
+                self.settings["download"].update(DEFAULT_DOWNLOAD)
+                self.settings["conversion"].update(DEFAULT_CONVERSION)
+        except (OSError, ValueError) as error:
+            wx.MessageBox(str(error), "Download Defaults Could Not Be Restored", wx.OK | wx.ICON_ERROR, self)
+            return
+        self.apply_audio_options(DEFAULT_DOWNLOAD, DEFAULT_CONVERSION)
 
     def write_presets(self, presets):
         try:

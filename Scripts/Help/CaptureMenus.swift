@@ -68,6 +68,7 @@ extension HelpCapture {
     }
 
     func captureAlerts() throws {
+        try captureAlert("download-restore-defaults", DownloadPresetControls.restoreDefaultsAlert())
         if let book = model.books.first {
             try captureAlert("library-title-confirmation", WorkspaceModel.titleRuleConfirmation(.hidden, titles: [.init(book)]))
         }
@@ -77,7 +78,7 @@ extension HelpCapture {
         ))
     }
 
-    private func captureAlert(_ name: String, _ alert: @autoclosure () -> NSAlert) throws {
+    func captureAlert(_ name: String, _ alert: @autoclosure () -> NSAlert) throws {
         guard requested.isEmpty || requested.contains(name) else { return }
         let alert = alert()
         if let icon = Bundle.main.url(forResource: "DownAudible", withExtension: "png").flatMap(NSImage.init(contentsOf:)) {

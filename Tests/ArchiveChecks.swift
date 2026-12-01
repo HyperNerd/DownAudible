@@ -37,6 +37,7 @@ struct ArchiveChecks {
         check(ArchiveLayout.filename(String(repeating: "é", count: 160), maxBytes: 75).utf8.count == 74)
         try checkOutputNaming(root: root)
         try await checkPortableArchive(in: PortableArchive.normalizedRoot(workspace))
+        try await checkBookFileInventory(in: PortableArchive.normalizedRoot(workspace))
         try checkIncompleteStaging(in: workspace)
         try await checkAudibleHelperExit(in: workspace)
         try await checkCredentialSignIn(in: workspace)
@@ -105,6 +106,79 @@ struct ArchiveChecks {
         check(DownloadPreset.validName("  for my player  ", saved: [restored]) == nil)
         check(DownloadPreset.validName("m4b ONLY", saved: [restored]) == nil)
         check(DownloadPreset.validName("  Companion files ", saved: [restored]) == "Companion files")
+        let renamed = restored.renamed(to: "  FOR MY PLAYER  ", saved: [restored])
+        check(renamed?.name == "FOR MY PLAYER" && renamed?.id == restored.id)
+        check(renamed?.options.downloadCover == true && renamed?.conversion.chapterMode == .separate)
+        check(restored.renamed(to: "m4b only", saved: [restored]) == nil)
+        let other = DownloadPreset(name: "Another preset", options: options, conversion: defaultConversion)
+        check(restored.renamed(to: "Another Preset", saved: [restored, other]) == nil)
+    }
+
+    private static func checkBookFileInventory(in workspace: URL) async throws {
+        let manager = FileManager.default
+        let root = workspace.appending(component: "Book File Inventory")
+        let otherRoot = workspace.appending(component: "One Off Archive")
+        let moved = workspace.appending(component: "Moved in Finder")
+        let device = workspace.appending(component: "Device")
+        for path in [root, otherRoot, moved, device] { try manager.createDirectory(at: path, withIntermediateDirectories: true) }
+        let layout = ArchiveLayout(root: root, template: ArchiveLayout.defaultTemplate)
+        let otherLayout = ArchiveLayout(root: otherRoot, template: ArchiveLayout.defaultTemplate)
+        let account = UUID().uuidString
+        let suite = "BookFilesCheck-\(account)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let worker = ArchiveWorker(media: MediaTools(toolDirectory: nil), defaultsSuite: suite)
+        let book = try matchingBook("Demo Book", asin: "B00DEMO001", authors: ["Example Author"])
+        let m4b = root.appending(component: "Book.m4b")
+        let chapterOne = otherRoot.appending(component: "Chapter 01.mp3")
+        let chapterTwo = otherRoot.appending(component: "Chapter 02.mp3")
+        let excerpt = root.appending(component: "Edited.m4b")
+        let bytes = Data("mock audio".utf8)
+        for file in [m4b, chapterOne, chapterTwo, excerpt] { try bytes.write(to: file) }
+        await worker.recordBookVariant([m4b], for: book.id, account: account, layout: layout, kind: .converted)
+        await worker.recordBookVariant([chapterOne, chapterTwo], for: book.id, account: account, layout: otherLayout, kind: .converted)
+        await worker.recordBookVariant([excerpt], for: book.id, account: account, layout: layout, kind: .edited)
+
+        let copies = await worker.bookFileCopies(for: book.id, account: account, matched: [])
+        check(copies.count == 3 && copies.filter(\.isCompleteAudio).count == 2)
+        check(copies.allSatisfy { $0.added != nil })
+        check(await worker.bookFileCopies(for: book.id, account: "Unrelated account", matched: []).isEmpty)
+        let owners = await worker.bookFileOwners(for: [m4b, chapterOne, excerpt], account: account, matches: [:])
+        check(owners[m4b]?.0 == book.id && owners[m4b]?.1 == false)
+        check(owners[chapterOne]?.1 == true && owners[excerpt]?.1 == true)
+        let chapters = copies.first { $0.files == [chapterOne, chapterTwo] }!
+        let plan = try await worker.bookFileDevicePlan(book: book, copy: chapters, destination: device)
+        check(plan.copies.map(\.source) == [chapterOne, chapterTwo])
+
+        let relocatedM4B = moved.appending(component: m4b.lastPathComponent)
+        try manager.moveItem(at: m4b, to: relocatedM4B)
+        let missing = await worker.bookFileCopies(for: book.id, account: account, matched: []).first { $0.files == [m4b] }!
+        check(missing.missingFiles == [m4b] && !missing.isCompleteAudio)
+        _ = try await worker.replaceBookFiles(missing, with: [relocatedM4B], book: book.id, account: account,
+                                             layout: layout, matched: [])
+        let linked = await worker.checkLinkedBookCopies(for: [book.id], account: account)
+        check(linked.available[book.id] == [relocatedM4B])
+        check(try Data(contentsOf: relocatedM4B) == bytes)
+
+        let relocatedChapter = moved.appending(component: chapterTwo.lastPathComponent)
+        try manager.moveItem(at: chapterTwo, to: relocatedChapter)
+        let broken = await worker.bookFileCopies(for: book.id, account: account, matched: []).first { $0.files == chapters.files }!
+        check(broken.missingFiles == [chapterTwo])
+        try manager.moveItem(at: relocatedChapter, to: chapterTwo)
+        do {
+            try await worker.removeMissingBookFileEntries(broken, book: book.id, account: account, layout: layout, matched: [])
+            fatalError("Missing reference cleanup changed a copy after its drive returned")
+        } catch BookFilesError.stale { }
+        try manager.moveItem(at: chapterTwo, to: relocatedChapter)
+        try await worker.removeMissingBookFileEntries(broken, book: book.id, account: account, layout: layout, matched: [])
+        let reopenedWorker = ArchiveWorker(media: MediaTools(toolDirectory: nil), defaultsSuite: suite)
+        let reopened = await reopenedWorker.bookFileCopies(for: book.id, account: account, matched: [])
+        check(!reopened.flatMap(\.files).contains(chapterTwo))
+        let partial = reopened.first { $0.kind == .incomplete }!
+        check(partial.files == [chapterOne] && !partial.isCompleteAudio && !partial.isPlayable)
+        check(try Data(contentsOf: chapterOne) == bytes)
+        check(try Data(contentsOf: relocatedChapter) == bytes)
+        let inventory = await worker.inventory(for: [book.id], account: account, layout: otherLayout)
+        check(inventory[book.id]?.files.isEmpty != false)
     }
 
     private static func checkPortableArchive(in workspace: URL) async throws {

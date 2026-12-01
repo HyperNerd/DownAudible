@@ -1617,6 +1617,8 @@ class LibraryPanel(WorkspacePanel):
         owners = {profile_id(selected, self.active_account_id) for selected in books}
         active_only = owners == {self.active_account_id}
         self._menu_action(menu, "Edit Book…", lambda: self.frame.media_views.edit(book), book is not None and active_only)
+        if book is not None:
+            self._menu_action(menu, "Manage Book Files…", lambda: self.frame.book_files.show(book))
         caption = "Change Matched Files…" if matches else "Match to Audio Files…"
         self._menu_action(menu, caption, lambda: self.frame.match_files(books), book is not None and active_only)
         self._menu_action(menu, "Remove File Match", lambda: self.frame.remove_matches(books), bool(matches) and active_only)
@@ -1635,8 +1637,8 @@ class LibraryPanel(WorkspacePanel):
                               not self.frame.media_views.cue_work.running)
         self._menu_action(menu, "Show Audio in File Explorer", lambda: self.open_paths(files, self.frame.show_file), bool(files))
         self._menu_action(menu, "Open Audio in Default Player", lambda: self.open_paths(files, self.frame.open_file), bool(files))
-        self._menu_action(menu, "Copy to Portable Player…", lambda: self.frame.archive_tools.copy_to_player(books),
-                          any(path.suffix.casefold() in {".m4b", ".m4a", ".mp3"} for path in files))
+        self._menu_action(menu, "Copy to Device or Drive…", lambda: self.frame.archive_tools.copy_to_device(books),
+                          bool(books))
         menu.AppendSeparator()
         self._menu_action(menu, "Copy Title", lambda: self.copy_value(books, "title"), book is not None)
         self._menu_action(menu, "Copy ASINs" if len(books) > 1 else "Copy ASIN",

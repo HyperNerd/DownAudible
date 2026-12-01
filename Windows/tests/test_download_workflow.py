@@ -13,6 +13,7 @@ try:
     import wx
     from downaudible_windows.app import MainFrame
     from downaudible_windows.transfer_views import (
+        DownloadDialog,
         TransfersPanel,
         download_example_paths,
     )
@@ -49,10 +50,51 @@ class PresetSettingsTests(unittest.TestCase):
         }}
         self.assertEqual(stored_presets(settings), {"My Preset": preset})
         self.assertIsNone(available_name(" my preset ", stored_presets(settings)))
+        self.assertEqual(available_name(" my preset ", stored_presets(settings), excluding="My Preset"), "my preset")
+        self.assertIsNone(available_name("M4B only", stored_presets(settings), excluding="My Preset"))
 
 
 @unittest.skipIf(MainFrame is None, "The application runtime includes wxPython and Markdown")
 class DownloadWorkflowTests(unittest.TestCase):
+    def test_rename_keeps_the_recipe_and_position(self):
+        original = {"download": {**DEFAULT_DOWNLOAD, "downloadCover": True},
+                    "conversion": {**DEFAULT_CONVERSION, "format": "mp3", "chapter_mode": "separate"}}
+        choices = {"My Player": original, "Another Preset": {"download": DEFAULT_DOWNLOAD, "conversion": DEFAULT_CONVERSION}}
+        dialog = Mock(presets=choices)
+        dialog.ask_preset_name.return_value = "my player"
+        DownloadDialog.rename_preset(dialog, "My Player")
+        dialog.ask_preset_name.assert_called_once_with("Rename Download Preset", "My Player")
+        [updated] = dialog.write_presets.call_args.args
+        self.assertEqual(list(updated), ["my player", "Another Preset"])
+        self.assertIs(updated["my player"], original)
+
+    def test_restore_defaults_waits_for_confirmation_and_keeps_other_settings(self):
+        frame = Mock(settings=deepcopy(DEFAULTS))
+        frame.settings.update(archive_root="My Archive", folder_template="{author}",
+                              download_presets={"My Preset": {"download": DEFAULT_DOWNLOAD}})
+        frame.settings["api"]["quality"] = "normal"
+        frame.settings["download"].update(convert=True, downloadCover=True)
+        frame.settings["conversion"].update(format="mp3", chapter_mode="separate")
+        original = deepcopy(frame.settings)
+        dialog = Mock(frame=frame, settings=frame.settings)
+        with patch("downaudible_windows.transfer_views.restore_download_defaults_dialog") as confirm:
+            confirm.return_value.__enter__.return_value.ShowModal.side_effect = [wx.ID_CANCEL, wx.ID_OK, wx.ID_OK]
+            DownloadDialog.restore_defaults(dialog)
+            frame.save_settings.assert_not_called()
+            dialog.apply_audio_options.assert_not_called()
+            self.assertEqual(frame.settings, original)
+
+            frame.save_settings.side_effect = OSError("Unable to write settings")
+            with patch("downaudible_windows.transfer_views.wx.MessageBox"):
+                DownloadDialog.restore_defaults(dialog)
+            dialog.apply_audio_options.assert_not_called()
+            self.assertEqual(frame.settings, original)
+
+            frame.save_settings.side_effect = None
+            DownloadDialog.restore_defaults(dialog)
+        dialog.apply_audio_options.assert_called_once_with(DEFAULT_DOWNLOAD, DEFAULT_CONVERSION)
+        self.assertEqual(frame.settings, {**original, "download": DEFAULT_DOWNLOAD, "conversion": DEFAULT_CONVERSION})
+
     def test_download_as_passes_one_off_options_and_remembers_only_when_requested(self):
         book = {"asin": "DEMO000001"}
         frame = Mock(settings=deepcopy(DEFAULTS))

@@ -20,6 +20,8 @@ from .archive import ArchiveCopy, match_books, recorded_file
 from .audible import AudibleError
 from .audiobookshelf import ShelfError, UploadQueue, UploadTarget, stored_token
 from .audiobookshelf_views import ShelfUploadsDialog
+from .book_file_views import BookFiles
+from .book_files import archive_receipts, path_key, source_associations
 from .dialog_layout import constrain_window
 from .helpbook import build_help
 from .jobs import SECRET_SETTINGS, JobRunner, stable_id
@@ -28,7 +30,7 @@ from .library_catalog import HIDDEN_BOOKS, IGNORED_BOOKS, SKIP_CONFIRMATIONS, bo
 from .media import MediaTools
 from .media_views import MediaViews
 from .notification_sounds import duration_ms
-from .portable_archive_views import ArchiveTools, archive_receipts
+from .portable_archive_views import ArchiveTools
 from .queue import RETRYABLE, BatchQueue
 from .release import installed_release
 from .settings_views import SettingsDialog, SetupDialog, place_dialog
@@ -137,6 +139,7 @@ class MainFrame(wx.Frame):
         self.library = LibraryPanel(self.workspace, self)
         self.media_views = MediaViews(self)
         self.archive_tools = ArchiveTools(self)
+        self.book_files = BookFiles(self)
         self.converter = self.media_views.panel(self.workspace)
         self.transfers = TransfersPanel(self.workspace, self)
         self.pages = [self.library, self.converter, self.transfers]
@@ -724,7 +727,7 @@ class MainFrame(wx.Frame):
         jobs = [{
             "kind": "Download", "title": book["title"], "book": book, "options": options,
             "account_id": owner, "restart": restart, "pdf_backfill": pdf_backfill,
-            "matched_sources": [str(path) for path in self.match_paths(book)] if use_matches else [],
+            "matched_sources": [str(path) for path in self.matched_files(book) or self.match_paths(book)] if use_matches else [],
         } for (owner, _asin), book in unique.items()]
         if jobs:
             settings = self.queue_settings()
@@ -755,18 +758,30 @@ class MainFrame(wx.Frame):
     def enqueue_conversion(self, paths, options=None):
         if isinstance(paths, (str, Path)):
             paths = [paths]
+        paths = [Path(source) for source in paths]
+        associations = source_associations(self.data_dir, self.settings, paths) if paths else {}
         options = dict(options or {})
         destination = options.pop("destination", None)
         code = options.pop("activation_bytes", None)
         jobs = []
         for source in paths:
-            source = Path(source)
             job = dict(kind="Conversion", title=source.stem, source=str(source), options=options,
                        account_id=self.library.active_account_id)
+            if association := associations.get(path_key(source)):
+                job.update(book_file=association, account_id=association["account_id"])
             if destination:
                 job["destination"] = str(destination)
             jobs.append(job)
         return self.submit_local_jobs(jobs, code)
+
+    def enqueue_book_conversion(self, book, group, options):
+        account = profile_id(book, self.library.active_account_id)
+        if not account or not group.is_audio or group.is_incomplete or not group.is_available:
+            raise ValueError("Select an available audio copy to convert.")
+        association = {"account_id": account, "asin": book["asin"], "complete": group.counts_as_backup}
+        job = dict(kind="Conversion", title=book["title"], book=book, source=str(group.files[0]),
+                   sources=list(map(str, group.files)), options=options, account_id=account, book_file=association)
+        return self.submit_local_jobs([job], None)
 
     def enqueue_edit(self, path, data):
         data = dict(data)
@@ -775,8 +790,16 @@ class MainFrame(wx.Frame):
         code = data.pop("activation_bytes", None)
         for key in SECRET_SETTINGS:
             data.pop(key, None)
+        book = data.get("book")
+        account = self.library.active_account_id
+        if isinstance(book, dict):
+            account = profile_id(book, account)
         job = dict(data, kind="Edit", title=data.get("title", source.stem), source=str(source),
-                   revision=[stat.st_size, stat.st_mtime_ns], account_id=self.library.active_account_id)
+                   revision=[stat.st_size, stat.st_mtime_ns], account_id=account)
+        if account and isinstance(book, dict) and book.get("asin"):
+            job["book_file"] = {"account_id": account, "asin": book["asin"], "complete": False}
+        elif association := source_associations(self.data_dir, self.settings, [source]).get(path_key(source)):
+            job.update(book_file=association, account_id=association["account_id"])
         return self.submit_local_jobs([job], code)
 
     def submit_local_jobs(self, jobs, activation_code):
@@ -831,7 +854,7 @@ class MainFrame(wx.Frame):
         groups = {}
         sizes = {}
         for book in books:
-            matched = self.match_paths(book)
+            matched = self.match_paths(book) or self.linked_audio_paths(book)
             copies = self.archived_audio_copies(book, root=root)
             groups[book["asin"]] = [*([matched] if matched else []), *(list(copy.files) for copy in copies)]
             for copy in copies:
@@ -843,7 +866,12 @@ class MainFrame(wx.Frame):
 
     def matched_files(self, book):
         files = self.match_paths(book)
-        return files if all(recorded_file(path, {}) for path in files) else []
+        return files if files and all(recorded_file(path, {}) for path in files) else self.linked_audio_paths(book)
+
+    def linked_audio_paths(self, book):
+        owner = profile_id(book, self.settings.get("audible_account"))
+        copies = getattr(self, "_linked_book_files", {}).get((owner, book["asin"]), ())
+        return next((list(copy.files) for copy in copies if copy.is_complete()), [])
 
     def missing_output_files(self, book):
         archived = {path for copy in self.archived_audio_copies(book) for path in copy.missing_files()}
@@ -896,9 +924,16 @@ class MainFrame(wx.Frame):
     def _load_receipts(self):
         receipts = {}
         saved_pdfs = {}
+        linked_audio = {}
         for value in archive_receipts(self.data_dir):
             try:
                 root, account, asin = (value.get(key) for key in ("root", "account_id", "asin"))
+                if value.get("origin") == "linked" and account and asin and value.get("complete_backup") is not False:
+                    sizes = value.get("sizes", {})
+                    for kind in ("linked_audio", "audio", "conversion", "matched"):
+                        paths = tuple(Path(path) for path in value.get("groups", {}).get(kind, []))
+                        if paths and all(path.is_absolute() for path in paths) and isinstance(sizes, dict):
+                            linked_audio.setdefault((account, asin), []).append(ArchiveCopy(paths, sizes, original=False))
                 if not root or not account or not asin:
                     continue
                 root = Path(root).resolve()
@@ -909,7 +944,9 @@ class MainFrame(wx.Frame):
                     path = Path(filename)
                     if path.is_relative_to(root) and path.suffix.casefold() == ".pdf":
                         saved_pdfs.setdefault((root, account, asin), []).append((path, sizes))
-                for name in ("audio", "conversion"):
+                for name in ("audio", "conversion", "matched"):
+                    if value.get("complete_backup") is False:
+                        continue
                     files = tuple(Path(file) for file in groups.get(name, ()))
                     if not files or not all(path.is_relative_to(root) for path in files):
                         continue
@@ -920,6 +957,7 @@ class MainFrame(wx.Frame):
                 continue
         self._receipts = receipts
         self._pdf_receipts = saved_pdfs
+        self._linked_book_files = linked_audio
 
     def matched_folder(self):
         if self.library.all_accounts:

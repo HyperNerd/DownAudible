@@ -10,7 +10,13 @@ Check **Ignore Downloads** in a book’s context menu to skip it in new audio do
 
 ![Download As showing Apply Preset, file and destination options, example paths, and Use as download defaults.](images/download-options.png)
 
-Use **Apply Preset** to choose **M4B only**, **Original + M4B**, or **MP3 by chapter**. These presets change the audio options and keep your companion-file selections. Use **Manage Presets > Save as Preset…** to keep your own audio and companion-file choices under a name. Use **Manage Presets > Remove Preset** to remove one you saved.
+Use **Apply Preset** to choose **M4B only**, **Original + M4B**, or **MP3 by chapter**. These presets change the audio options and keep your companion-file selections. Use **Manage Presets > Save as Preset…** to keep your own choices. Choose **Rename Preset…** to change the name or **Remove Preset** to delete a preset you saved.
+
+![Manage Presets menu showing Save as Preset, Rename Preset, Remove Preset, and Restore Defaults.](images/download-manage-presets-menu.png)
+
+Choose **Manage Presets > Restore Defaults…**, then **Restore Defaults** to reset the current and future audio, companion-file, and conversion options. The defaults save original Audible audio with automatic conversion off. Your named presets, destination, and folder template stay in place.
+
+![Restore Download Defaults confirmation with Cancel and Restore Defaults buttons.](images/download-restore-defaults.png)
 
 Choose any combination of audio, available PDFs, cover images, chapter JSON and annotation JSON. For companion files only, clear **Download audio**. Select **Convert to M4B** or the option for your current output format to convert the audio, then use **Output format** and **Chapters** to choose what to save. With conversion on, **Keep the original after conversion** saves the Audible audio alongside the converted copy. **Open after saving** can open the first original audio file or the first converted file in the Windows app associated with that format.
 

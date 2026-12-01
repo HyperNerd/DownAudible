@@ -354,6 +354,9 @@ struct WorkspaceView: View {
         .sheet(item: $model.bookEditRequest) { request in
             BookEditorView(model: model, request: request)
         }
+        .sheet(item: $model.bookFilesRequest) { request in
+            BookFilesView(model: model, request: request)
+        }
         .sheet(isPresented: $model.showingArchiveVerification) {
             ArchiveVerificationView(model: model)
         }

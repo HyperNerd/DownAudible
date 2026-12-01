@@ -282,12 +282,13 @@ enum PortableArchive {
         }.joined()
     }
 
-    static func repair(from backup: URL, to root: URL) throws -> PortableArchivePlan {
+    static func repair(from backup: URL, to root: URL, selecting paths: Set<String>? = nil) throws -> PortableArchivePlan {
         guard root != backup, relativePath(of: root, in: backup) == nil,
               relativePath(of: backup, in: root) == nil else { throw PortableArchiveError.invalidDestination }
         var plan = PortableArchivePlan(root: root)
         var seen: Set<String> = []
-        for member in try read(in: backup).flatMap(\.files) where seen.insert(member.path).inserted {
+        for member in try read(in: backup).flatMap(\.files)
+        where (paths?.contains(member.path) ?? true) && seen.insert(member.path).inserted {
             try Task.checkCancellation()
             let source = try file(member.path, in: backup)
             let target = try file(member.path, in: root)
@@ -310,6 +311,7 @@ enum PortableArchive {
                 plan.copies.append(.init(source: source, target: member.path, checksum: expected, priorChecksum: current))
             }
         }
+        for path in (paths ?? []).subtracting(seen).sorted() { plan.skipped.append("\(path) needs a valid backup copy") }
         return plan
     }
 

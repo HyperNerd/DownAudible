@@ -10,9 +10,10 @@ BUILT_IN_PRESETS = {
 }
 
 
-def available_name(proposed, saved):
+def available_name(proposed, saved, *, excluding=None):
     name = proposed.strip()
-    used = {item.casefold() for item in (*BUILT_IN_PRESETS, *saved)}
+    used = {item.casefold() for item in BUILT_IN_PRESETS}
+    used.update(item.casefold() for item in saved if item != excluding)
     return name if 0 < len(name) <= 80 and name.casefold() not in used else None
 
 

@@ -175,6 +175,9 @@ final class HelpCapture {
         try capture("library-search", title: "Library", size: (1_080, 405)) { workspace(.library) }
         model.helpScreenshotSearch = nil
         try capture("library-signed-out", title: "Library", size: (800, 380)) { workspace(.library, with: signedOut) }
+        if requested.isEmpty || !requested.isDisjoint(with: ["library-book-files", "library-convert-book-copy", "library-book-files-missing"]) {
+            try captureBookFiles(book: books[0], account: account, originalAudio: completedFile)
+        }
         model.seedHelpScreenshotTitleRules(ignored: [books[4]])
         try capture("library-status", title: "Library Status", size: (900, 565)) { LibraryStatusView(model: model) }
         try capture("library-unavailable", title: "Library Status", size: (900, 400)) {
@@ -187,6 +190,15 @@ final class HelpCapture {
         }
         try capture("download-options", size: (560, 600)) {
             DownloadOptionsView(model: model, request: DownloadRequest(books: [books[2]]))
+        }
+        if requested.isEmpty || requested.contains("download-manage-presets-menu") {
+            let presets = model.downloadPresets
+            let (options, conversion) = BuiltInDownloadPreset.mp3ByChapter.settings(keeping: model.downloadOptions)
+            model.downloadPresets = [DownloadPreset(name: "Demo Player", options: options, conversion: conversion)]
+            defer { model.downloadPresets = presets }
+            try capture("download-manage-presets-menu", title: "Download As", size: (560, 600), menu: .toolbar("Manage Presets")) {
+                DownloadOptionsView(model: model, request: DownloadRequest(books: [books[2]]))
+            }
         }
         try capture("download-restart", size: (560, 600)) {
             DownloadOptionsView(model: model, request: DownloadRequest(books: [books[3]], restartsIncomplete: true))
@@ -410,6 +422,44 @@ final class HelpCapture {
         }
         try captureAlerts()
         try captureMenus()
+    }
+
+    private func captureBookFiles(book: AudibleBook, account: SavedAudibleAccount, originalAudio: URL) throws {
+        let demo = fixture.appending(path: "Demo Copies", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: demo, withIntermediateDirectories: true)
+        let media = try Data(contentsOf: originalAudio)
+        func copy(_ kind: BookFileKind, names: [String], missing: Bool = false, dated: Bool = false) throws -> BookFileCopy {
+            let members = try names.map { name in
+                let file = demo.appending(path: name, directoryHint: .notDirectory)
+                if !missing { try media.write(to: file) }
+                return BookFileMember(audio: StoredAudio(url: file, asin: nil), expectedBytes: media.count,
+                                      revision: FileRevision(file))
+            }
+            return BookFileCopy(kind: kind, members: members, archiveRoot: kind == .linked ? nil : demo,
+                                added: dated ? Date(timeIntervalSince1970: 1_786_714_800) : nil,
+                                canTrash: kind != .linked && !missing, isExternal: kind == .linked)
+        }
+
+        let chapters = try copy(.converted, names: ["01 - Opening.mp3", "02 - The Journey.mp3", "03 - Home.mp3"], dated: true)
+        let missingPDF = try copy(.pdf, names: ["Demo Book 1.pdf"], missing: true)
+        model.helpScreenshotBookFileCopies = [
+            try copy(.original, names: ["Demo Book 1.aax"]),
+            chapters,
+            try copy(.converted, names: ["Demo Book 1.m4b"], dated: true),
+            try copy(.edited, names: ["Demo Book 1 - Edited.m4b"], dated: true),
+            try copy(.linked, names: ["Demo Book 1 - Linked.m4a"]),
+            missingPDF,
+            try copy(.cover, names: ["Demo Book 1.jpg"]),
+        ]
+        defer { model.helpScreenshotBookFileCopies = nil }
+        let request = BookFilesRequest(book: book, account: account)
+        try capture("library-book-files", size: (925, 515)) {
+            BookFilesView(model: model, request: request)
+        }
+        try capture("library-convert-book-copy", size: (430, 235)) {
+            BookFileConversionView(model: model, request: request, copy: chapters)
+        }
+        try captureAlert("library-book-files-missing", BookFilesView.missingFilesAlert(for: book.title, copy: missingPDF))
     }
 
     func workspace(_ page: WorkspacePage, with model: WorkspaceModel? = nil,

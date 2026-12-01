@@ -76,6 +76,7 @@ final class WorkspaceModel {
     var activationBytes = ""
     var downloadRequest: DownloadRequest?
     var bookEditRequest: BookEditRequest?
+    var bookFilesRequest: BookFilesRequest?
     var notice: Notice?
 
     var outputDirectory: URL {
@@ -180,6 +181,7 @@ final class WorkspaceModel {
     private(set) var exportedFiles: [String: [URL]] = [:]
     private var inventory: [String: ArchiveInventoryItem] = [:]
     private var validLocalMatches: [String: [URL]] = [:]
+    private var missingLinkedAudio: [String: [URL]] = [:]
     private(set) var isTransferring = false
     private(set) var didRestoreTransfers = false
     private var isFinishingForQuit = false
@@ -258,6 +260,7 @@ final class WorkspaceModel {
 
     #if HELP_SCREENSHOTS
     @ObservationIgnored private var helpScreenshotArchive: [String: URL]?
+    @ObservationIgnored var helpScreenshotBookFileCopies: [BookFileCopy]?
     @ObservationIgnored var helpScreenshotSearch: String?
 
     func seedHelpScreenshots(
@@ -756,6 +759,7 @@ final class WorkspaceModel {
         exportedFiles = [:]
         inventory = [:]
         validLocalMatches = [:]
+        missingLinkedAudio = [:]
     }
 
     private func store(_ account: SavedAudibleAccount) {
@@ -935,11 +939,14 @@ final class WorkspaceModel {
         let ids = books.map(\.id)
         let matches = Dictionary(uniqueKeysWithValues: ids.map { ($0, localMatches.files(for: $0)) })
         let current = await archive.inventory(for: ids, account: archiveID(for: account), layout: layout)
-        let valid = await archive.validMatches(matches)
+        let matched = await archive.validMatches(matches)
+        let linked = await archive.checkLinkedBookCopies(for: Set(ids), account: archiveID(for: account))
+        let valid = matched.merging(linked.available) { matched, _ in matched }
         guard signedIn, activeAccountID == account.id, self.layout == layout,
               fileCheckRevision == revision, !Task.isCancelled else { return }
         inventory = current
         validLocalMatches = valid
+        missingLinkedAudio = linked.missing
         exportedFiles = current.mapValues(\.files).filter { !$0.value.isEmpty }
         let saved = Set(titlePreferences.pendingIDs(for: account.id).lazy.filter {
             !(current[$0]?.files.isEmpty ?? true) || !(valid[$0]?.isEmpty ?? true)
@@ -952,7 +959,7 @@ final class WorkspaceModel {
         if !(item?.files.isEmpty ?? true) { return .downloaded }
         if !(validLocalMatches[book.id]?.isEmpty ?? true) { return .matched }
         if item?.hasPartial == true { return .partial }
-        if item?.hadAudio == true || !localMatches.files(for: book.id).isEmpty { return .missing }
+        if item?.hadAudio == true || !localMatches.files(for: book.id).isEmpty || missingLinkedAudio[book.id] != nil { return .missing }
         return book.isDownloadable ? .notDownloaded : .unavailable
     }
 
@@ -964,7 +971,7 @@ final class WorkspaceModel {
     }
 
     func missingOutputFiles(for book: AudibleBook) -> [URL] {
-        guard let paths = inventory[book.id]?.missingFiles else { return [] }
+        let paths = (inventory[book.id]?.missingFiles ?? []) + (missingLinkedAudio[book.id] ?? [])
         return Array(Set(paths)).sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
@@ -1061,6 +1068,7 @@ final class WorkspaceModel {
     }
 
     func localAudio(for book: AudibleBook) -> [URL] { localMatches.files(for: book.id) }
+    func availableLocalAudio(for book: AudibleBook) -> [URL] { validLocalMatches[book.id] ?? [] }
 
     func addFiles(at urls: [URL]) async {
         guard !isPreparingFiles else { return }
@@ -1277,18 +1285,29 @@ final class WorkspaceModel {
         return []
     }
 
-    func startConversion(_ files: [LocalAudioFile]) {
+    func startConversion(_ files: [LocalAudioFile]) async {
         let needsActivationBytes = files.contains { $0.format == "aax" }
         guard !needsActivationBytes || hasValidActivationBytes else {
             show("Check the activation bytes", error: ArchiveError.invalidActivation)
             return
         }
+        let account = activeAccount
         var batch = TransferBatch(
-            work: files.map(TransferWork.local), account: activeAccount, apiOptions: apiOptions,
+            work: files.map(TransferWork.local), account: account, apiOptions: apiOptions,
             layout: layout, options: DownloadOptions(), conversion: conversionPreferences,
             appleBooks: appleBooksDestination, preferences: transferPreferences, jobLimit: transferPreferences.conversionJobLimit
         )
         batch.activation = needsActivationBytes ? enteredActivationBytes : nil
+        if let account {
+            let titles = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let matches = titles.mapValues { localAudio(for: $0) }
+            let owners = await archive.bookFileOwners(for: Set(files.map { $0.url.standardizedFileURL }),
+                                                      account: archiveID(for: account), matches: matches)
+            batch.localBookOwners = owners.compactMapValues { owner in
+                titles[owner.0].map { BookFileOwner(book: $0, isExcerpt: owner.1) }
+            }
+        }
+        guard !Task.isCancelled, activeAccount?.id == account?.id else { return }
         run(batch)
     }
 
@@ -1373,9 +1392,9 @@ final class WorkspaceModel {
         return isTransferring ? transfers.first?.id : nil
     }
 
-    func convertEditedBook(_ request: BookEditRequest, prepared: PreparedBookEdit, excludedSections: Set<Int>) {
+    func convertEditedBook(_ request: BookEditRequest, prepared: PreparedBookEdit, excludedSections: Set<Int>) -> Bool {
         guard !isTransferring, !isFinishingForQuit, request.destination.isValid,
-              excludedSections.count < prepared.layout.sections.count else { return }
+              excludedSections.count < prepared.layout.sections.count else { return false }
         var conversion = conversionPreferences
         conversion.format = .m4b
         conversion.chapterMode = .single
@@ -1392,7 +1411,7 @@ final class WorkspaceModel {
         )
         batch.activation = request.activationBytes
         run(batch)
-        if isTransferring { bookEditRequest = nil }
+        return isTransferring
     }
 
     func downloadQueueAdditions(from books: [AudibleBook]) -> [AudibleBook] {
@@ -1815,11 +1834,27 @@ final class WorkspaceModel {
                     existingFiles: batch.preferences.existingFiles, conversion: batch.conversion,
                     requestID: id, feedback: feedback, progress: progress
                 )
+                if let owner = batch.localBookOwners?[file.url.standardizedFileURL], let account = batch.account {
+                    await archive.recordBookVariant(receipt.converted, for: owner.book.id, account: archiveID(for: account),
+                                                    layout: batch.layout, kind: owner.isExcerpt ? .edited : .converted)
+                    if activeAccountID == account.id { scheduleFileCheck() }
+                }
             case .editedBook(let work):
                 receipt = try await archive.convertEditedBook(
                     work, audible: client, layout: batch.layout, activationBytes: batch.activation,
                     conversion: batch.conversion, requestID: id, feedback: feedback, progress: progress
                 )
+                if let book = work.origin.book, let account = batch.account {
+                    await archive.recordBookVariant(receipt.converted, for: book.id, account: archiveID(for: account),
+                                                    layout: batch.layout, kind: .edited)
+                }
+            case .bookFileConversion(let work):
+                guard let account = batch.account else { throw AudibleError.notSignedIn }
+                receipt = try await archive.convertBookFile(
+                    work, account: archiveID(for: account), audible: client, layout: batch.layout,
+                    conversion: batch.conversion, requestID: id, feedback: feedback, progress: progress
+                )
+                if activeAccountID == account.id { scheduleFileCheck() }
             }
 
             if !receipt.removedAAX.isEmpty {
@@ -2302,5 +2337,113 @@ final class WorkspaceModel {
 
     private static func load<Value: Decodable>(_ key: String, from defaults: UserDefaults) -> Value? {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    }
+}
+
+extension WorkspaceModel {
+    func manageBookFiles(_ book: AudibleBook) {
+        guard let account = activeAccount else { return }
+        bookFilesRequest = BookFilesRequest(book: book, account: account)
+    }
+
+    func bookFileCopies(_ request: BookFilesRequest) async -> [BookFileCopy] {
+        #if HELP_SCREENSHOTS
+        if let helpScreenshotBookFileCopies { return helpScreenshotBookFileCopies }
+        #endif
+        return await archive.bookFileCopies(for: request.book.id, account: archiveID(for: request.account),
+                                            matched: localAudio(for: request.book))
+    }
+
+    func canManageBookFiles(_ request: BookFilesRequest) -> Bool {
+        activeAccountID == request.account.id && !isTransferring && !isFinishingForQuit
+    }
+
+    func linkBookFileCopy(_ paths: [URL], request: BookFilesRequest) async throws {
+        guard canManageBookFiles(request) else { throw ArchiveVerificationError.archiveChanged }
+        try await archive.linkBookFiles(paths, for: request.book.id, account: archiveID(for: request.account),
+                                       layout: layout, matched: localAudio(for: request.book))
+        await recheckFiles()
+    }
+
+    func locateBookFileCopy(_ copy: BookFileCopy, paths: [URL], request: BookFilesRequest) async throws {
+        guard canManageBookFiles(request) else { throw ArchiveVerificationError.archiveChanged }
+        let updated = try await archive.replaceBookFiles(copy, with: paths, book: request.book.id,
+                                                         account: archiveID(for: request.account), layout: layout,
+                                                         matched: localAudio(for: request.book))
+        if copy.isMatched, activeAccountID == request.account.id {
+            localMatches.manual[request.book.id] = updated
+            localMatches.excluded.remove(request.book.id)
+            persistMatches()
+        }
+        await recheckFiles()
+    }
+
+    func unlinkBookFileCopy(_ copy: BookFileCopy, request: BookFilesRequest) async throws {
+        guard copy.isExternal, canManageBookFiles(request) else { throw ArchiveVerificationError.archiveChanged }
+        if copy.isMatched {
+            guard localAudio(for: request.book) == copy.files else { throw BookFilesError.stale }
+            removeMatch(request.book)
+        } else {
+            await archive.forgetBookFiles(copy, book: request.book.id, account: archiveID(for: request.account))
+        }
+        await recheckFiles()
+    }
+
+    func removeMissingBookFileEntries(_ copy: BookFileCopy, request: BookFilesRequest) async throws {
+        guard canManageBookFiles(request) else { throw ArchiveVerificationError.archiveChanged }
+        try await archive.removeMissingBookFileEntries(copy, book: request.book.id, account: archiveID(for: request.account),
+                                                       layout: layout, matched: localAudio(for: request.book))
+        if copy.isMatched, activeAccountID == request.account.id { removeMatch(request.book) }
+        await recheckFiles()
+    }
+
+    func trashBookFileCopy(_ copy: BookFileCopy, request: BookFilesRequest, warnedLastCopy: Bool) async throws {
+        guard canManageBookFiles(request) else { throw ArchiveVerificationError.archiveChanged }
+        do {
+            try await archive.trashBookFiles(copy, book: request.book.id, account: archiveID(for: request.account),
+                                            matched: localAudio(for: request.book), warnedLastCopy: warnedLastCopy)
+        } catch {
+            await recheckFiles()
+            throw error
+        }
+        await recheckFiles()
+    }
+
+    func bookFileEditorRequest(_ copy: BookFileCopy, request: BookFilesRequest) -> BookEditRequest? {
+        guard canOpenBookEditor, canManageBookFiles(request), copy.kind.isAudio, copy.isComplete else { return nil }
+        return BookEditRequest(origin: .library(request.book), localAudio: copy.members.map(\.audio),
+                               account: request.account, apiOptions: apiOptions, destination: layout)
+    }
+
+    func queueBookFileConversion(_ copy: BookFileCopy, request: BookFilesRequest, format: ConversionFormat,
+                                 chapters: ConversionChapterMode) throws {
+        guard canManageBookFiles(request), didRestoreTransfers, copy.kind.isAudio, copy.isComplete else {
+            throw BookFilesError.unavailable
+        }
+        guard layout.isValid else { throw ArchiveError.invalidTemplate }
+        let inputs = try copy.members.map { member -> BookEditSource in
+            guard let revision = FileRevision(member.url), revision == member.revision else { throw BookFilesError.stale }
+            return BookEditSource(audio: member.audio, revision: revision)
+        }
+        var settings = conversionPreferences
+        settings.format = format
+        settings.chapterMode = chapters
+        settings.moveAAXToTrash = false
+        if settings.hasIncompatibleBitrate { settings.bitrate = .automatic }
+        let work = BookFileConversion(book: request.book, inputs: inputs, isExcerpt: copy.kind == .edited)
+        let batch = TransferBatch(work: [.bookFileConversion(work)], account: request.account, apiOptions: apiOptions,
+                                  layout: layout, options: DownloadOptions(), conversion: settings,
+                                  appleBooks: appleBooksDestination, preferences: transferPreferences, jobLimit: 1)
+        run(batch)
+    }
+
+    func bookFileDevicePlan(_ book: AudibleBook, copy: BookFileCopy, destination: URL) async throws -> PortableArchivePlan {
+        guard !isTransferring else { throw ArchiveVerificationError.transfersRunning }
+        return try await archive.bookFileDevicePlan(book: book, copy: copy, destination: PortableArchive.normalizedRoot(destination))
+    }
+
+    func bookFileRepairPlan(_ copy: BookFileCopy, backup: URL) async throws -> PortableArchivePlan {
+        guard !isTransferring else { throw ArchiveVerificationError.transfersRunning }
+        return try await archive.bookFileRepairPlan(copy: copy, from: PortableArchive.normalizedRoot(backup))
     }
 }

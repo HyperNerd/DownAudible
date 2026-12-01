@@ -79,6 +79,13 @@ def validate_saved_job(job, job_ids):
         raise ValueError("A saved transfer has invalid progress.")
     if "local_settings" in job and (kind == "Download" or not isinstance(job["local_settings"], dict)):
         raise TypeError("A saved local transfer has invalid settings.")
+    if "book_file" in job:
+        association = job["book_file"]
+        if (kind == "Download" or not isinstance(association, dict)
+                or not all(isinstance(association.get(key), str) and association[key] for key in ("account_id", "asin"))
+                or type(association.get("complete")) is not bool
+                or association["account_id"] != job.get("account_id")):
+            raise ValueError("A saved conversion has an invalid book association.")
     if "refusal_until" in job:
         if type(job["refusal_until"]) not in (int, float) or not isfinite(job["refusal_until"]):
             raise ValueError("A saved transfer has an invalid retry time.")

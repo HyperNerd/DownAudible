@@ -15,6 +15,7 @@ from threading import BoundedSemaphore, Lock
 from uuid import uuid4
 
 from .archive import ArchiveLayout, recorded_file
+from .book_files import save_output_group, saved_output_group
 from .audible import AudibleError
 from .media import (
     AUDIO_FORMATS,
@@ -136,6 +137,9 @@ class DownloadReceipt:
                 self.completed.add(PLAYER_STEPS["conversion"])
             self.completed.remove("open")
         self.sizes = {path: size for path, size in self.sizes.items() if path in valid}
+        managed = saved.get("managed_files", self.groups.get("conversion", ()))
+        self.managed_files = (valid.intersection(path for path in managed if isinstance(path, str))
+                              if isinstance(managed, (list, tuple)) else set())
         self.cleanup = list(saved.get("cleanup", ()))
 
     def save(self):
@@ -143,14 +147,16 @@ class DownloadReceipt:
             "asin": self.asin, "account_id": self.account, "root": str(self.root),
             "files": [str(path) for path in self.files], "completed": sorted(self.completed),
             "groups": self.groups, "sizes": self.sizes, "cleanup": self.cleanup,
+            "managed_files": sorted(self.managed_files),
         })
 
-    def mark(self, step, outputs=()):
+    def mark(self, step, outputs=(), *, managed=()):
         if outputs:
             self.sizes.update({str(path): path.stat().st_size for path in outputs})
             self.groups[step] = [str(path) for path in outputs]
             self.files.extend(path for path in outputs if path not in self.files)
             self.completed.discard(PLAYER_STEPS.get(step))
+            self.managed_files.update(map(str, managed))
         self.completed.add(step)
         self.save()
         self.update("Saving files", files=self.files)
@@ -340,15 +346,16 @@ class JobRunner:
                 parts = [(path, {}, None) for path in local] if local else download_sources(folder, api, "Downloading audio")
                 source_format = parts[0][0].suffix.lstrip(".").casefold()
                 if needs_original:
-                    originals = []
+                    originals, managed = [], []
                     for number, (source, keys, original_name) in enumerate(parts, 1):
                         original = source
                         if not local or (matches and local == matches and settings["existing_files"] == "new"):
                             original = save_file(source, part_number=number if len(parts) > 1 else None, original_name=original_name)
+                            managed.append(original)
                             if keys.get("contentKey") and keys.get("contentIV"):
                                 self.client.save_session(voucher_reference(original), json.dumps(keys))
                         originals.append(original)
-                    receipt.mark("audio", originals)
+                    receipt.mark("audio", originals, managed=managed)
                 if not local:
                     update("Audio downloaded", 1, files=files, milestone="downloadCompleted")
                 if needs_conversion:
@@ -358,7 +365,7 @@ class JobRunner:
                         call=call, get_activation=account_activation, download_sources=download_sources,
                     )
                     receipt.cleanup.extend(cleanup)
-                    receipt.mark("conversion", converted)
+                    receipt.mark("conversion", converted, managed=converted)
                     update("Conversion completed", 1, files=files, milestone="conversionCompleted")
 
             if receipt.cleanup and "conversion" in completed:
@@ -548,7 +555,7 @@ class JobRunner:
                     except (OSError, ValueError) as error:
                         warnings.append(f"Could not save cover art. {error}")
                         continue
-                    receipt.mark(identifier, [saved])
+                    receipt.mark(identifier, [saved], managed=[saved])
                     update("Cover saved", files=receipt.files, milestone="downloadCompleted")
                 expected = {f"cover-{size}" for size in missing_sizes} if cover_sizes else {"cover"}
                 if expected - receipt.completed:
@@ -568,7 +575,7 @@ class JobRunner:
                 except (OSError, ValueError) as error:
                     warnings.append(f"Could not save {label.lower()}. {error}")
                     continue
-                receipt.mark(name, [saved])
+                receipt.mark(name, [saved], managed=[saved])
                 update(f"{label} saved", files=receipt.files, milestone="downloadCompleted")
         return warnings
 
@@ -640,11 +647,26 @@ class JobRunner:
         source = Path(job["source"])
         sources = [Path(value) for value in job.get("sources", [str(source)])]
         options = dict(settings["conversion"], **job.get("options", {}))
+        association = job.get("book_file")
+        edited = job["kind"] == "Edit"
+        if association:
+            options["move_aax_to_trash"] = False
+            known_outputs = saved_output_group(self.data_dir, job["id"], association, edited=edited)
+            if known_outputs:
+                return list(known_outputs), []
         receipt = self.data_dir / "Conversion Results" / f"{job['id']}.json"
         saved = read_json(receipt) or {}
         previous = [Path(file) for file in saved.get("files", [])]
         if previous and all(path.is_file() for path in previous):
-            return previous, self.retry_cleanup(receipt, previous, saved.get("cleanup", []))
+            if association:
+                root = Path(job["destination"]).resolve() if job.get("destination") else ArchiveLayout.from_settings(settings).root
+                try:
+                    save_output_group(self.data_dir, job["id"], association, root, previous, edited=edited)
+                except (OSError, ValueError) as error:
+                    return previous, [f"The audio was saved, but could not be linked to the book. {error}"]
+            else:
+                return previous, self.retry_cleanup(receipt, previous, saved.get("cleanup", []))
+            return previous, []
         revisions = job.get("source_revisions", job.get("revisions", {}))
         source_stats = {}
         for path in sources:
@@ -669,6 +691,8 @@ class JobRunner:
             else:
                 book["title"] = source.stem
         book.update(job.get("metadata") or {})
+        if association:
+            book["asin"] = association["asin"]
         account = job.get("account_id")
         def activation(refresh=False):
             if account:
@@ -699,10 +723,22 @@ class JobRunner:
         }
         with self.transfer_slot("conversion", settings, stop, update):
             if job.get("destination"):
-                paths = self.tools.convert(inputs, Path(job["destination"]), options, metadata=book,
+                root = Path(job["destination"]).resolve()
+                paths = self.tools.convert(inputs, root, options, metadata=book,
                                            progress=lambda fraction: update("Converting audio", fraction), cancel=stop, **edit)
             else:
-                paths = self._convert(inputs, ArchiveLayout.from_settings(settings), book, options, stop, update, **edit)
+                layout = ArchiveLayout.from_settings(settings)
+                root = layout.root
+                paths = self._convert(inputs, layout, book, options, stop, update, **edit)
+        if association:
+            try:
+                save_output_group(self.data_dir, job["id"], association, root, paths, edited=edited)
+            except (OSError, ValueError) as error:
+                try:
+                    write_json(receipt, {"files": [str(path) for path in paths], "cleanup": []})
+                except OSError:
+                    pass
+                return paths, [f"The audio was saved, but could not be linked to the book. {error}"]
         cleanup = []
         if (job["kind"] == "Conversion" and options.get("move_aax_to_trash") and options.get("format") == "mp3"
                 and os.name == "nt"):

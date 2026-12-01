@@ -1,0 +1,55 @@
+import SwiftUI
+
+struct BookFileConversionView: View {
+    let model: WorkspaceModel
+    let request: BookFilesRequest
+    let copy: BookFileCopy
+    @Environment(\.dismiss) private var dismiss
+    @State private var format: ConversionFormat
+    @State private var chapters: ConversionChapterMode
+    @State private var error: String?
+
+    init(model: WorkspaceModel, request: BookFilesRequest, copy: BookFileCopy) {
+        self.model = model
+        self.request = request
+        self.copy = copy
+        _format = State(initialValue: model.conversionPreferences.format)
+        _chapters = State(initialValue: model.conversionPreferences.chapterMode)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Convert Book Copy").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text("The new files appear under this book in Manage Book Files.")
+                .foregroundStyle(.secondary)
+            Form {
+                Picker("Output format", selection: $format) {
+                    ForEach(ConversionFormat.allCases) { Text($0.displayName).tag($0) }
+                }
+                Picker("Chapters", selection: $chapters) {
+                    ForEach(ConversionChapterMode.allCases) { Text($0.displayName).tag($0) }
+                }
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Convert") { start() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 430)
+    }
+
+    private func start() {
+        do {
+            try model.queueBookFileConversion(copy, request: request, format: format, chapters: chapters)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

@@ -4,12 +4,14 @@ enum TransferWork: Codable, Sendable {
     case library(AudibleBook, matches: [URL])
     case local(LocalAudioFile)
     case editedBook(BookEditWork)
+    case bookFileConversion(BookFileConversion)
 
     var title: String {
         switch self {
         case .library(let book, _): book.title
         case .local(let file): file.title
         case .editedBook(let work): work.origin.title
+        case .bookFileConversion(let work): work.book.title
         }
     }
 
@@ -26,6 +28,7 @@ enum TransferWork: Codable, Sendable {
         case .local(let file): file.format == "aax"
         case .editedBook(let work):
             work.origin.book == nil && work.sources.contains { $0.audio.url.pathExtension.lowercased() == "aax" }
+        case .bookFileConversion: false
         }
     }
 }
@@ -81,13 +84,14 @@ struct TransferBatch: Codable, Sendable {
     var repairsArchive: Bool? = nil
     var forcesRemoteAudio: Bool? = nil
     var startedAt: Date? = nil
+    var localBookOwners: [URL: BookFileOwner]? = nil
 
     // An activation code entered in Convert Files is only held for this session.
     var activation: String? = nil
 
     enum CodingKeys: CodingKey {
         case work, account, apiOptions, layout, options, conversion, appleBooks, preferences, jobLimit
-        case repairsArchive, forcesRemoteAudio, startedAt
+        case repairsArchive, forcesRemoteAudio, startedAt, localBookOwners
     }
 }
 

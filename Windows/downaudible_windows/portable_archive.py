@@ -243,7 +243,7 @@ def verified_receipts(root, account, books, cancel=None):
 
     for book in books:
         for group in book.audio:
-            append(book, "audio" if group.kind == "original" else "conversion", group.files)
+            append(book, {"original": "audio", "converted": "conversion", "matched": "matched"}[group.kind], group.files)
         for extra in book.extras:
             label = extra.role
             if label == "cover":
@@ -262,13 +262,15 @@ class Copy:
     current_checksum: str | None = None
 
 
-def prepare_repair(source, destination, books, cancel=None):
+def prepare_repair(source, destination, books, cancel=None, *, paths=None):
     if source == destination or source.is_relative_to(destination) or destination.is_relative_to(source):
         raise ValueError("Choose separate archive and backup folders.")
     copies, skipped, seen = [], [], set()
     for book in books:
         for member in book.members:
             check_cancel(cancel)
+            if paths is not None and member.path.casefold() not in paths:
+                continue
             if member.path in seen:
                 continue
             seen.add(member.path)
