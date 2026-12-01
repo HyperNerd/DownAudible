@@ -2,7 +2,7 @@
 
 ## Convert a download
 
-Turn on conversion in the download sheet. **Keep the original after conversion** keeps the Audible files alongside the converted output. Turn it off if you only want the converted copy. If a chapter or tag is missing from the source, DownAudible uses the information Audible supplies when available.
+In the download sheet, turn on **Convert to M4B** or the checkbox for your chosen format. To choose the format, open **Settings > Conversion > Output format**. **Keep the original after conversion** keeps the Audible files alongside the converted output. Turn it off if you only want the converted copy. If a chapter or tag is missing from the source, DownAudible uses the information Audible supplies when available.
 
 ![Download sheet with Convert to M4B and Keep the original after conversion selected.](images/download-conversion.png)
 
@@ -66,7 +66,7 @@ Cleanup requires a new, successful conversion. A new job that reuses existing MP
 
 ## Format and chapters
 
-In **Settings > Conversion**, choose **M4B**, **M4A**, or **MP3**. An M4B is the usual choice for an audiobook with chapters in one file. Under **Chapters**, choose **One file** to save a book as one file or **Separate chapter files** to write a file for each chapter.
+In **Settings > Conversion**, set **Output format** to **M4B**, **M4A**, or **MP3**. An M4B is the usual choice for an audiobook with chapters in one file. Under **Chapters**, choose **One file** to save a book as one file or **Separate chapter files** to write a file for each chapter.
 
 When you convert a download from the Library with **One file** selected, DownAudible joins any parts Audible supplies. If those parts contain spoken continuation announcements, you’ll still hear them in the converted audio.
 

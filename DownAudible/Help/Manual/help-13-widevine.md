@@ -27,7 +27,7 @@ If a saved profile is signed out, make it active with **Switch to This Account**
 
 1. Select the account in **Settings > Accounts** and click **Widevine Stereo…**.
 2. Read the provider details and click **Enable Widevine**.
-3. Switch to that account to download its books. In **Settings > Downloads**, set **Download format** to **AAX with fallback** and choose your **Download quality**. Choose **Best** to request the highest available quality.
+3. Switch to that account to download its books. In **Settings > Downloads**, set **Audible source format** to **AAX with fallback** and choose your **Download quality**. Choose **Best** to request the highest available quality.
 
 ![Widevine Stereo sheet for Demo Account showing that Widevine is off, the third-party disclosure, provider links, and Enable Widevine.](images/widevine-stereo.png)
 

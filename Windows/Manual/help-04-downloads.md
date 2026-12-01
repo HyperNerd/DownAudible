@@ -8,11 +8,11 @@ In **Library**, select one or more books. Choose **Download Selected** to use yo
 
 ![Download As showing file options, a destination, a folder template and example output paths for a sample title.](images/download-options.png)
 
-Choose any combination of audio, available PDFs, cover images, chapter JSON and annotation JSON. For companion files only, clear **Download audio**. **Convert to M4B**, **M4A**, or **MP3** uses your chosen conversion profile. With conversion on, **Keep the original after conversion** saves the source file too. **Open after saving** can open the first original audio file or the first converted file in the Windows app associated with that format.
+Choose any combination of audio, available PDFs, cover images, chapter JSON and annotation JSON. For companion files only, clear **Download audio**. Select **Convert to M4B** to convert the audio. The checkbox shows the **Output format** chosen in **Settings > Conversion**. With conversion on, **Keep the original after conversion** saves the Audible audio alongside the converted copy. **Open after saving** can open the first original audio file or the first converted file in the Windows app associated with that format.
 
 Choose **Audiobooks > Download > Download Missing PDFs…** to find titles in the current account view with a PDF available and no complete PDF recorded in the selected archive. Confirm **Download PDFs** to queue only the missing companion PDFs. This also checks titles with saved audio. The audio stays in place.
 
-Use **Save to** and **Folder template** to choose where the files go. **Example paths** shows where DownAudible expects to save the first title. Choosing **Download** saves your choices, destination and template for later downloads.
+Use **Save to** and **Folder template** to choose where the files go. **Example paths** shows where DownAudible expects to save the first title. Choose **Download** to save your file and conversion choices, destination and folder template for later downloads.
 
 ## Format and quality
 
@@ -20,13 +20,13 @@ Open **File > Settings… > Downloads** to choose defaults and the format reques
 
 | Setting | Choices |
 | --- | --- |
-| **Download format** | **AAX with fallback** is the default. It tries AAX and requests AAXC if needed. **AAX only** requires AAX. **AAXC** requests AAXC directly. |
+| **Audible source format** | **AAX with fallback** is the default. It tries AAX and requests AAXC if needed. **AAX only** requires AAX. **AAXC** requests AAXC directly. |
 | **Download quality** | **Best**, **High**, or **Normal**. The title and marketplace determine the files Audible can supply. |
 | **Prefer whole-book downloads** | Request a single file before trying parts. Turn it off to prefer individual parts for titles that Audible lists as multipart. |
 | **Chapter file layout** | Save nested chapters or a flat list when saving chapter JSON. |
 | **Cover sizes** | Check one or more sizes. **Use Largest Available** clears the choices and uses Audible’s largest available cover. |
 
-![Downloads settings showing the saved audio, companion file, format, and quality choices.](images/settings-downloads.png)
+![Downloads settings showing Convert downloads to M4B, Audible source format, and the companion file and quality choices.](images/settings-downloads.png)
 
 With **AAX with fallback**, you can also enable [Widevine Stereo](help-13-widevine.md) for a compatible Android Audible sign-in. Available quality depends on what Audible supplies for the title and account.
 

@@ -166,14 +166,14 @@ final class HelpCapture {
             LibraryTextFilterView(field: .author, value: "Demo Au",
                                   suggestions: LibraryFilterSuggestions(field: .author, books: books)) { _ in }
         }
-        try capture("download-options", size: (560, 475)) {
+        try capture("download-options", size: (560, 525)) {
             DownloadOptionsView(model: model, request: DownloadRequest(books: [books[2]]))
         }
-        try capture("download-restart", size: (560, 475)) {
+        try capture("download-restart", size: (560, 525)) {
             DownloadOptionsView(model: model, request: DownloadRequest(books: [books[3]], restartsIncomplete: true))
         }
         model.downloadOptions.convert = true
-        try capture("download-conversion", size: (560, 520)) {
+        try capture("download-conversion", size: (560, 570)) {
             DownloadOptionsView(model: model, request: DownloadRequest(books: [books[2]]))
         }
         model.downloadOptions.convert = false

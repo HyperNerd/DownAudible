@@ -5,7 +5,7 @@ struct ConversionPreferencesView: View {
 
     var body: some View {
         Section {
-            Picker("File format", selection: $preferences.format) {
+            Picker("Output format", selection: $preferences.format) {
                 ForEach(ConversionFormat.allCases) { format in
                     Text(format.displayName).tag(format)
                 }

@@ -322,14 +322,16 @@ class SettingsPage(Form):
         download, api = self.settings["download"], self.settings["api"]
         controls = {}
         for key, label in DOWNLOAD_CHOICES:
-            if key == "convert":
-                label = f"Convert to {self.settings['conversion']['format'].upper()}"
             controls[key] = self.check(download, key, label)
             controls[key].SetToolTip(DOWNLOAD_TOOLTIPS[key])
+        self.convert_downloads = controls["convert"]
+        self.set_download_conversion_format(self.settings["conversion"]["format"])
+        self.note("Choose the output format in Conversion settings. DownAudible remembers these choices for future downloads.")
         audio_format = self.choice(
-            api, "format", "Download format", [("preferAAX", "AAX with fallback"), ("aaxOnly", "AAX only"), ("aaxcOnly", "AAXC")],
+            api, "format", "Audible source format",
+            [("preferAAX", "AAX with fallback"), ("aaxOnly", "AAX only"), ("aaxcOnly", "AAXC")],
         )
-        audio_format.SetToolTip("Choose whether to request AAX, AAXC, or AAX with fallback.")
+        audio_format.SetToolTip("Choose the format DownAudible requests from Audible.")
         quality = self.choice(
             api, "quality", "Download quality", [("best", "Best"), ("high", "High"), ("normal", "Normal")],
         )
@@ -355,6 +357,11 @@ class SettingsPage(Form):
             controls[key].Bind(wx.EVT_CHECKBOX, update_controls)
         update_controls()
 
+    def set_download_conversion_format(self, output_format):
+        label = f"Convert downloads to {output_format.upper()}"
+        self.convert_downloads.SetLabel(label)
+        labeled(self.convert_downloads, label)
+
     def cover_controls(self):
         self.heading("Cover sizes")
         api = self.settings["api"]
@@ -377,9 +384,9 @@ class SettingsPage(Form):
 
     def conversion(self):
         profile = self.settings["conversion"]
-        self.heading("File format and chapters")
-        file_format = self.choice(profile, "format", "File format", [(value, value.upper()) for value in ("m4b", "m4a", "mp3")])
-        file_format.SetToolTip("Use M4B for audiobook players, M4A for general audio players, or MP3 for broad compatibility.")
+        self.heading("Output format and chapters")
+        output_format = self.choice(profile, "format", "Output format", [(value, value.upper()) for value in ("m4b", "m4a", "mp3")])
+        output_format.SetToolTip("Use M4B for audiobook players, M4A for general audio players, or MP3 for broad compatibility.")
         chapters = self.choice(profile, "chapter_mode", "Chapters", [("single", "One file"), ("separate", "Separate chapter files")])
         chapters.SetToolTip("Save a single audiobook file or a separate file for each chapter.")
         markers = self.check(profile, "embed_chapters", "Keep chapter markers")
@@ -433,7 +440,7 @@ class SettingsPage(Form):
             self.Layout()
             self.FitInside()
 
-        for control in (file_format, chapters, mp3_mode, bitrate, channels, sample_rate):
+        for control in (output_format, chapters, mp3_mode, bitrate, channels, sample_rate):
             control.Bind(wx.EVT_CHOICE, sync_controls)
         sync_controls()
 
@@ -666,6 +673,7 @@ class SettingsDialog(wx.Dialog):
                       for name in PAGES]
         for name, settings in zip(PAGES, self.pages, strict=True):
             self.notebook.AddPage(settings, name)
+        self.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.update_download_conversion_format)
         if page in PAGES:
             self.notebook.SetSelection(PAGES.index(page))
         layout = wx.BoxSizer(wx.VERTICAL)
@@ -677,6 +685,15 @@ class SettingsDialog(wx.Dialog):
 
     def conversion_values(self):
         return self.pages[PAGES.index("Conversion")].values_for(self.frame.settings["conversion"])
+
+    def update_download_conversion_format(self, event):
+        downloads = PAGES.index("Downloads")
+        if event.GetSelection() == downloads:
+            page = self.pages[downloads]
+            page.set_download_conversion_format(self.conversion_values()["format"])
+            page.Layout()
+            page.FitInside()
+        event.Skip()
 
     def on_apply(self, event):
         try:

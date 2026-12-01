@@ -24,7 +24,7 @@ DownAudible uploads M4B, M4A or MP3 audio and available saved cover art. Turn on
 
 ## Upload new downloads automatically
 
-After connecting to a library and folder, turn on **Upload new downloads automatically** in **Settings > Audiobookshelf**. When a download saves playable audio, DownAudible queues the upload. If the original requires conversion, turn on conversion in **Settings > Downloads** or **Download As…** and choose M4B, M4A or MP3.
+After connecting to a library and folder, turn on **Upload new downloads automatically** in **Settings > Audiobookshelf**. When a download saves playable audio, DownAudible queues the upload. To turn on conversion for new downloads, see [Convert a download](help-05-conversion.md#convert-a-download).
 
 ## Check or retry uploads
 

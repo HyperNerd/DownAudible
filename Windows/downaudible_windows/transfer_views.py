@@ -88,6 +88,7 @@ class DownloadDialog(wx.Dialog):
         self.convert = checks["convert"]
         self.keep_original = checks["keepOriginal"]
         self.download_audio.Enable(not self.restart)
+        self.form.note("Choose the output format in Conversion settings. Starting this batch saves these options for future downloads.")
         if self.restart:
             destination = wx.TextCtrl(self.form, value=self.options["destination"], style=wx.TE_READONLY)
             self.form.row(wx.StaticText(self.form, label="Save to"), destination)

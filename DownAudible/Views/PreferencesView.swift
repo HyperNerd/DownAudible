@@ -209,16 +209,16 @@ private struct DownloadPreferencesView: View {
 
     var body: some View {
         Form {
-            Section("Audio") {
+            Section {
                 Toggle("Download audio", isOn: $model.downloadOptions.downloadAudio)
                     .appHelp("Save audiobook audio. Turn this off to download only the additional files you select.")
-                Picker("Download format", selection: $model.apiOptions.format) {
+                Picker("Audible source format", selection: $model.apiOptions.format) {
                     ForEach(AudibleDownloadFormat.allCases) { format in
                         Text(format.displayName).tag(format)
                     }
                 }
                 .disabled(!model.downloadOptions.downloadAudio)
-                .appHelp("Choose whether to request AAX, AAXC, or AAX with fallback.")
+                .appHelp("Choose the format DownAudible requests from Audible.")
                 Picker("Download quality", selection: $model.apiOptions.quality) {
                     ForEach(AudibleQuality.allCases) { quality in
                         Text(quality.displayName).tag(quality)
@@ -229,12 +229,16 @@ private struct DownloadPreferencesView: View {
                 Toggle("Prefer whole-book downloads", isOn: $model.apiOptions.prefersWholeBookDownloads)
                     .disabled(!model.downloadOptions.downloadAudio)
                     .appHelp("Ask for the whole book before requesting individual parts.")
-                Toggle("Convert to \(model.conversionPreferences.format.displayName)", isOn: $model.downloadOptions.convert)
+                Toggle("Convert downloads to \(model.conversionPreferences.format.displayName)", isOn: $model.downloadOptions.convert)
                     .disabled(!model.downloadOptions.downloadAudio)
                     .appHelp("Convert downloaded audio using the current Conversion settings.")
                 Toggle("Keep the original after conversion", isOn: $model.downloadOptions.keepOriginal)
                     .disabled(!model.downloadOptions.downloadAudio || !model.downloadOptions.convert)
                     .appHelp("Save the original Audible audio alongside the converted copy.")
+            } header: {
+                Text("Audio")
+            } footer: {
+                Text("Choose the output format in Conversion settings. DownAudible remembers these choices for future downloads.")
             }
 
             Section("Additional files") {

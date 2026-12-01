@@ -20,17 +20,19 @@ To save only converted audio from a new download, turn off **Keep the original a
 
 ## Choose a format, quality and download layout
 
-**Settings > Downloads** controls the source format and quality. **AAX with fallback** tries AAX, then AAXC if needed. When conversion is on, it also requests AAXC if DownAudible can’t unlock the AAX after trying to refresh the activation bytes. **AAX only** requires an AAX download and needs the account’s activation bytes for conversion. **AAXC** requests AAXC directly and keeps the format Audible supplies. **Settings > Conversion** controls the exported file format.
+In **Settings > Downloads**, **Audible source format** controls which file DownAudible requests. **AAX with fallback** tries AAX, then AAXC if needed. When conversion is on, it also requests AAXC if DownAudible can’t unlock the AAX after trying to refresh the activation bytes. **AAX only** requires an AAX download and needs the account’s activation bytes for conversion. **AAXC** requests AAXC directly.
 
 If you enable Widevine for the account, **AAX with fallback** requests Widevine stereo before trying the usual formats. See [Widevine Stereo](help-13-widevine.md) for when to use it and how to enable it.
 
-**Prefer whole-book downloads** is on by default. DownAudible tries to download one file for the title before requesting individual parts, using the formats allowed by **Download format**. Turn the setting off to request individual files for titles Audible lists as multipart. DownAudible can keep those parts and combine them during conversion. Where available, cover and annotation files can also be downloaded separately.
+**Prefer whole-book downloads** is on by default. DownAudible tries to download one file for the title before requesting individual parts, using the formats allowed by **Audible source format**. Turn the setting off to request individual files for titles Audible lists as multipart. DownAudible can keep those parts and combine them during conversion. Where available, cover and annotation files can also be downloaded separately.
 
 ![Downloads settings showing the source format, quality, and whole-book controls.](images/download-format.png)
 
 ## Set defaults for later
 
-Under **Settings > Downloads**, choose what to save, which cover sizes to request, and whether chapter JSON uses a nested or flat list. Leave all cover sizes unchecked to use the largest image Audible provides. Starting a download from an **As…** sheet also saves your choices for later.
+Automatic conversion is off by default. To turn it on for future downloads, choose **Output format** in **Settings > Conversion**. **M4B** is the default output format. In **Settings > Downloads**, leave **Download audio** on and turn on **Convert downloads to M4B**, or the option for your chosen format. DownAudible remembers both settings.
+
+Under **Settings > Downloads**, choose which companion files and cover sizes to save and whether chapter JSON uses a nested or flat list. Leave all cover sizes unchecked to use the largest image Audible provides. Starting a batch from an **As…** sheet also saves its download options for future downloads.
 
 ![Downloads settings showing companion file options and cover sizes.](images/download-extras.png)
 

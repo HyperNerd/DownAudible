@@ -2,7 +2,9 @@
 
 ## Convert a download
 
-Select **Convert to M4B**, **Convert to M4A**, or **Convert to MP3** in the download dialog. The label reflects the format you choose under **Settings > Conversion**. Select **Keep the original after conversion** to save the Audible files alongside the output. When available, DownAudible adds book details supplied by Audible.
+Automatic conversion is off by default. To convert future downloads, open **File > Settings… > Downloads**, check **Download audio** and **Convert downloads to M4B**, then choose **OK**. **M4B** is the default **Output format**. Choose **M4A** or **MP3** in **Settings > Conversion** to change the output. The conversion checkbox shows the selected format.
+
+In **Download As**, select **Convert to M4B**, **Convert to M4A**, or **Convert to MP3**, then choose **Download**. This saves the conversion choice for later downloads. Select **Keep the original after conversion** to save the Audible audio alongside the converted copy. Clear it to save just the converted audio for a new download. When available, DownAudible adds book details supplied by Audible.
 
 If an AAX download cannot be unlocked, DownAudible tries the account’s activation bytes again. With **AAX with fallback** selected, DownAudible requests an AAXC copy for conversion if the activation bytes still fail. Any AAX copy already saved stays in your archive.
 
@@ -60,9 +62,9 @@ For a Library conversion, clear **Keep the original after conversion** to recycl
 
 ## Format and chapters
 
-In **Settings > Conversion**, choose M4B, M4A or MP3. Use **One file** for a single audiobook or **Separate chapter files** to save each chapter as its own track. For one file, **Copy audio when possible** preserves a compatible audio stream. **Always encode** writes a new stream. Selecting a specific bitrate, channel count or sample rate can require encoding.
+In **Settings > Conversion**, set **Output format** to M4B, M4A or MP3. Use **One file** for a single audiobook or **Separate chapter files** to save each chapter as its own track. For one file, **Copy audio when possible** preserves a compatible audio stream. **Always encode** writes a new stream. Selecting a specific bitrate, channel count or sample rate can require encoding.
 
-![Conversion settings showing file format, chapter layout, encoding, bitrate and metadata controls.](images/settings-conversion.png)
+![Conversion settings showing Output format, chapter layout, encoding, bitrate and metadata controls.](images/settings-conversion.png)
 
 For separate M4B or M4A files, select **Copy chapter audio when possible** and leave bitrate, channels and sample rate at their defaults to copy compatible AAC chapter audio. DownAudible encodes other chapters, including chapters that span two source files. If your audio player plays extra audio at a copied chapter boundary, clear the setting and convert again.
 

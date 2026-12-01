@@ -28,19 +28,21 @@ Choose **OK**, then **Refresh Library** or press **Ctrl+R** to load books with t
 
 ## Downloads
 
-Use **Download audio**, **Convert to M4B** or the selected conversion format, **Keep the original after conversion**, and the companion file switches to choose what to save. **Download format**, **Download quality**, and **Prefer whole-book downloads** control what the helper requests. **Chapter file layout** applies to saved chapter JSON. **Cover sizes** controls separate artwork. **Open after saving** can open original or converted audio using the Windows app associated with its file format.
+Use **Download audio** and the companion file switches to choose what to save. **Convert downloads to M4B** enables automatic conversion and shows the **Output format** chosen in **Conversion**. **Keep the original after conversion** saves the Audible audio alongside the converted copy.
 
-**AAX with fallback** is the default download format. It tries AAX and requests AAXC if needed. For profiles with [Widevine Stereo](help-13-widevine.md) enabled, DownAudible asks for that format first.
+**Audible source format**, **Download quality**, and **Prefer whole-book downloads** control what DownAudible requests from Audible. **Chapter file layout** applies to saved chapter JSON. **Cover sizes** controls separate artwork. **Open after saving** can open original or converted audio using the Windows app associated with its file format.
 
-![Downloads settings with Download audio and Keep the original after conversion checked, AAX with fallback selected, and quality set to Best.](images/settings-downloads.png)
+**AAX with fallback** is the default **Audible source format**. It tries AAX and requests AAXC if needed. For profiles with [Widevine Stereo](help-13-widevine.md) enabled, DownAudible asks for that format first.
+
+![Downloads settings showing the Convert downloads to M4B checkbox, Audible source format set to AAX with fallback, and Download quality set to Best.](images/settings-downloads.png)
 
 ## Conversion
 
-**File format** chooses M4B, M4A or MP3. **Chapters** chooses one file or a file per chapter. **Keep chapter markers** applies to a single output file. **Encoding** sets whether compatible audio can be reused. **Copy chapter audio when possible** applies to compatible sources and automatic audio parameters.
+**Output format** chooses M4B, M4A or MP3. **Chapters** chooses one file or a file per chapter. **Keep chapter markers** applies to a single output file. **Encoding** sets whether compatible audio can be reused. **Copy chapter audio when possible** applies to compatible sources and automatic audio parameters.
 
 **MP3 bitrate mode** controls constant or variable bitrate. Select a **Bitrate**, **Channels**, or **Sample rate** when a player calls for specific settings. If the bitrate is too high for the sample rate, choose a lower bitrate or a higher sample rate before saving. **Keep book metadata** and **Embed cover image** include available tags and artwork. **Move converted local AAX files to the Recycle Bin** applies when the local MP3 export supports it.
 
-![Conversion settings with file format, chapter, encoding and metadata controls.](images/settings-conversion.png)
+![Conversion settings showing Output format, chapter, encoding and metadata controls.](images/settings-conversion.png)
 
 ## Files
 

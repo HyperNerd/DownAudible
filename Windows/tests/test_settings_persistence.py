@@ -1,4 +1,4 @@
-"""Exercise Setup's rollback and retry paths without showing dialogs."""
+"""Exercise how Settings and Setup read, apply, and discard control values."""
 
 from importlib.util import find_spec
 from pathlib import Path
@@ -120,6 +120,57 @@ class SettingsPersistenceTests(TestCase):
             self.assertEqual(settings["folder_template"], "{title}")
             self.assertEqual(settings["chapter_filename_template"], "{title}")
             self.assertEqual(profile, {"format": "m4b"})
+
+
+@skipUnless(find_spec("wx"), "Settings forms require wxPython")
+class DownloadConversionSettingsTests(TestCase):
+    def test_downloads_label_tracks_settings_draft_and_saved_setup_choice(self):
+        import wx
+
+        from downaudible_windows.app import MainFrame
+        from downaudible_windows.settings_views import PAGES, SettingsDialog, SetupDialog
+        from downaudible_windows.transfer_views import DownloadDialog
+
+        application = wx.GetApp() or wx.App(False)
+        directory = self.enterContext(TemporaryDirectory())
+        path = Path(directory)
+        frame = MainFrame(path, path, demo=True, test_mode=True)
+        self.addCleanup(frame.Close, True)
+        application.SetTopWindow(frame)
+        frame.Show()
+        downloads = PAGES.index("Downloads")
+        conversion = PAGES.index("Conversion")
+
+        with SettingsDialog(frame, "Downloads") as settings:
+            settings.Show()
+            wx.YieldIfNeeded()
+            downloads_page = settings.pages[downloads]
+            checkbox = downloads_page.convert_downloads
+            self.assertEqual(checkbox.GetLabel(), "Convert downloads to M4B")
+            settings.notebook.SetSelection(conversion)
+            output = wx.Window.FindWindowByName("Output format", settings.pages[conversion])
+            self.assertTrue(output.SetStringSelection("MP3"))
+            settings.notebook.SetSelection(downloads)
+            wx.YieldIfNeeded()
+            self.assertEqual(checkbox.GetLabel(), "Convert downloads to MP3")
+            self.assertEqual(checkbox.GetName(), checkbox.GetLabel())
+            self.assertEqual(frame.settings["conversion"]["format"], "m4b")
+
+        with SettingsDialog(frame, "Downloads") as settings:
+            self.assertEqual(settings.pages[downloads].convert_downloads.GetLabel(), "Convert downloads to M4B")
+
+        with SetupDialog(frame, downloads) as setup:
+            setup.move(1)
+            self.assertEqual(setup.index, conversion)
+            output = wx.Window.FindWindowByName("Output format", setup.panel)
+            self.assertTrue(output.SetStringSelection("M4A"))
+            setup.move(-1)
+            self.assertEqual(setup.index, downloads)
+            self.assertEqual(setup.panel.convert_downloads.GetLabel(), "Convert downloads to M4A")
+            self.assertEqual(frame.settings["conversion"]["format"], "m4a")
+
+        with DownloadDialog(frame, [frame.library.books[0]]) as download:
+            self.assertEqual(download.convert.GetLabel(), "Convert to M4A")
 
 
 class ConversionPreferenceTests(TestCase):

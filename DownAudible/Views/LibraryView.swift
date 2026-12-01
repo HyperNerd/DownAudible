@@ -492,7 +492,7 @@ struct DownloadOptionsView: View {
             .padding(.vertical, 16)
         }
         .frame(width: 560)
-        .frame(minHeight: 280, maxHeight: 520)
+        .frame(minHeight: 280, maxHeight: 570)
     }
 
     private var form: some View {
@@ -518,7 +518,7 @@ struct DownloadOptionsView: View {
                     .appHelp("Include audiobook audio in this batch.")
                 Toggle("Convert to \(model.conversionPreferences.format.displayName)", isOn: $options.convert)
                     .disabled(!options.downloadAudio)
-                    .appHelp("Convert the audio after downloading it.")
+                    .appHelp("Convert downloaded audio using the output format in Conversion settings.")
                 if options.downloadAudio && options.convert {
                     Toggle("Keep the original after conversion", isOn: $options.keepOriginal)
                         .padding(.leading, 20)
@@ -538,6 +538,10 @@ struct DownloadOptionsView: View {
                     .appHelp("Save Audible notes and bookmarks as JSON files.")
             }
             .toggleStyle(.checkbox)
+
+            Text("Choose the output format in Conversion settings. Starting this batch saves these options for future downloads.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
 
             Divider()
 
