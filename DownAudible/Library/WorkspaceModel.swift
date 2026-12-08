@@ -1033,6 +1033,13 @@ final class WorkspaceModel {
         }
     }
 
+    /// True when Library already matches books against the download folder.
+    var matchesDownloadFolder: Bool {
+        localMatches.directory.map { Self.sameFolder($0, outputDirectory) } ?? false
+    }
+
+    var canMatchDownloadFolder: Bool { signedIn && !books.isEmpty && !isScanning && !isRefreshing }
+
     func scanMatches(in directory: URL) async {
         guard !isScanning else { return }
         isScanning = true
@@ -1596,7 +1603,7 @@ final class WorkspaceModel {
         run(batch, indices: selected, restartIncomplete: restartIncomplete)
     }
 
-    private static func sameFolder(_ first: URL, _ second: URL) -> Bool {
+    static func sameFolder(_ first: URL, _ second: URL) -> Bool {
         func key(_ url: URL) -> String {
             (url.resolvingSymlinksInPath().path(percentEncoded: false) as NSString).standardizingPath
         }
